@@ -1,55 +1,12 @@
 {
-  "policy": "exclude_loci_with_zero",
-  "retained_loci": [
-    "L1",
-    "L2"
-  ],
-  "excluded_loci": [
-    "L3",
-    "L4"
-  ],
-  "ids": [
-    "iso-A",
-    "iso-B",
-    "iso-C",
-    "iso-D"
-  ],
+  "policy": "phylolib_hamming_v1",
+  "loci": ["L1", "L2", "L3", "L4"],
+  "ids": ["iso-A", "iso-B", "iso-C", "iso-D"],
   "distance_matrix": [
-    [
-      0,
-      0,
-      1,
-      2
-    ],
-    [
-      0,
-      0,
-      1,
-      2
-    ],
-    [
-      1,
-      1,
-      0,
-      1
-    ],
-    [
-      2,
-      2,
-      1,
-      0
-    ]
+    [0, 1, 3, 3],
+    [1, 0, 2, 3],
+    [3, 2, 0, 3],
+    [3, 3, 3, 0]
   ],
-  "profile_groups": [
-    [
-      "iso-A",
-      "iso-B"
-    ],
-    [
-      "iso-C"
-    ],
-    [
-      "iso-D"
-    ]
-  ]
+  "profile_groups": [["iso-A"], ["iso-B"], ["iso-C"], ["iso-D"]]
 }

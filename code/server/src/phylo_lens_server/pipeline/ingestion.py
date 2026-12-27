@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import isfinite
 from types import MappingProxyType
@@ -13,6 +13,7 @@ from phylo_lens_server.data.ancillary import (
 from phylo_lens_server.data.parsers import ParsedGraph, ParseError, parse_newick_forest
 from phylo_lens_server.data.phylolib import (
     TypingNormalizeError,
+    phylolib_typing_provenance,
     typing_profiles_to_rooted_forest,
 )
 from phylo_lens_server.data.typing_profiles import (
@@ -191,8 +192,7 @@ def read_source(request: PrepareInput) -> SourceForest:
             rooting_strategy = NEWICK_ROOTING_STRATEGY
         case SourceFormat.TYPING_DATA:
             profiles = prepare_typing_profiles(request.content)
-            membership = profiles.membership()
-            typing_provenance = profiles.provenance
+            typing_provenance = phylolib_typing_provenance(profiles)
             rooting_strategy = GOEBURST_ROOTING_STRATEGY
             try:
                 typing_tree = typing_profiles_to_rooted_forest(
@@ -201,14 +201,13 @@ def read_source(request: PrepareInput) -> SourceForest:
             except TypingNormalizeError as error:
                 raise ParseError(str(error)) from error
             parsed = typing_tree.forest
+            membership = typing_tree.membership
             join_ids = frozenset(
                 member.normalized_id
                 for members in membership.values()
                 for member in members
             )
             technical_roots = typing_tree.roots
-            # Preserve warning order without mutating the parsed tree.
-            parsed = replace(parsed, warnings=(*parsed.warnings, *profiles.warnings))
         case _:
             raise ParseError(ERR_UNSUPPORTED_FORMAT.format(format_name=request.format))
 

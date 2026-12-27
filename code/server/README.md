@@ -20,7 +20,7 @@ Local source execution requires:
 
 - Python 3.12 or later;
 - Graphviz with the `sfdp` executable for force-directed layouts;
-- Java and a configured PhyloLib JAR for `typing_data` input;
+- a Java 21 JDK and the configured PhyloLib JAR for `typing_data` input;
 - PostgreSQL only for the distributed job and artifact backends.
 
 The published Docker image includes Python, Graphviz, Java, the PhyloLib JAR,
@@ -43,8 +43,10 @@ export PHYLO_LENS_PHYLOLIB_JAR=/absolute/path/to/PhyloLib-1.0.1.jar
 uvicorn phylo_lens_server.main:app --reload
 ```
 
-`typing_data` requests require `PHYLO_LENS_PHYLOLIB_JAR` during source
-execution. The Docker image supplies `/app/phylolib.jar` automatically.
+`typing_data` requests from source require the pinned PhyloLib 1.0.1 JAR and
+a Java 21 JDK. The service checks the JAR against the bundled checksum. It
+compiles the bridge with `javac` on first use and reuses the classes. The Docker
+image provides the compiled bridge and `/app/phylolib.jar`.
 
 The console entry point is equivalent:
 
@@ -103,9 +105,13 @@ Verified platforms:
 - `linux/arm64`.
 
 The Dockerfile pins the PhyloLib source image by multi-platform manifest digest.
-`phylolib.jar.sha256` is the executable source of truth for the expected bundled
-JAR checksum. CI builds and smoke-tests each architecture independently before a
-release publishes a combined manifest.
+[The packaged checksum](src/phylo_lens_server/data/phylolib.jar.sha256) identifies
+the JAR accepted by the typing adapter. CI builds and smoke-tests each
+architecture independently before a release publishes a combined manifest.
+When updating the JAR, verify the missing-data semantics against the grouping
+and connection index. If the semantics change, update the typing policy
+identifier in source provenance so layouts prepared with the old policy cannot
+be reused for allelic queries.
 
 The image builds the pinned upstream Graphviz 12.2.1 and GTS source releases;
 Alpine does not package GTS. `graphviz-capability-smoke` runs during image build
@@ -167,13 +173,11 @@ in partially weighted trees.
 
 ### Typing data
 
-`typing_data` input is passed to the bundled PhyloLib JAR in two stages:
+`typing_data` uses the bundled PhyloLib JAR in two stages. The distance bridge
+builds PhyloLib profiles from the validated table and uses Hamming to produce
+profile groups and the matrix. The PhyloLib CLI then infers the tree.
 
 ```bash
-java -jar /app/phylolib.jar distance hamming \
-  --dataset=ml:<profiles> \
-  --out=symmetric:<matrix>
-
 java -jar /app/phylolib.jar algorithm goeburstfullmst \
   --matrix=symmetric:<matrix> \
   --out=newick:<tree>
@@ -271,8 +275,9 @@ cookies are disabled. An empty origin list is the safe production default.
 
 | Variable                                   | Default                   | Description                                                                     |
 | ------------------------------------------ | ------------------------- | ------------------------------------------------------------------------------- |
-| `PHYLO_LENS_PHYLOLIB_JAR`                  | unset in source execution | Readable PhyloLib JAR path. The image sets `/app/phylolib.jar`.                 |
+| `PHYLO_LENS_PHYLOLIB_JAR`                  | unset in source execution | Path to the pinned PhyloLib 1.0.1 JAR. The image sets `/app/phylolib.jar`.      |
 | `PHYLO_LENS_PHYLOLIB_JAVA`                 | `java`                    | Java executable. The image sets `/opt/java/openjdk/bin/java`.                   |
+| `PHYLO_LENS_PHYLOLIB_BRIDGE` | compiled on demand | Directory with precompiled bridge classes. The image sets `/opt/phylolib-bridge`. |
 | `PHYLO_LENS_PHYLOLIB_TIMEOUT_SECONDS`      | `300`                     | Positive timeout for each PhyloLib subprocess.                                  |
 | `PHYLO_LENS_GRAPHVIZ_SFDP_TIMEOUT_SECONDS` | unset (unlimited)         | Optional positive wall-clock timeout for the Graphviz `sfdp` layout subprocess. |
 

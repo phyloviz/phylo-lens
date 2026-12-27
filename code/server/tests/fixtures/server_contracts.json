@@ -2185,7 +2185,7 @@
           "min_y": 0.0
         },
         "layout_status": "ready",
-        "layout_version": "e33026c09c37b4f28a958f140d008d55d8b63213b140bbe807e04f9621c75904",
+        "layout_version": "a8ff2c825cf874aecbdf5040d00f4e4e4bb83bf7abc861f07c7efad8c3f8e3be",
         "metadata_schema": [
           {
             "key": "country",
@@ -2257,7 +2257,7 @@
           },
           "response": {
             "dataset_id": "contract-profiles",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "matches": [
               {
                 "cluster_id": "lod_0_iso_a",
@@ -2280,7 +2280,7 @@
           },
           "response": {
             "dataset_id": "contract-profiles",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "matches": [
               {
                 "cluster_id": "lod_0_iso_a",
@@ -2303,7 +2303,7 @@
           },
           "response": {
             "dataset_id": "contract-profiles",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "matches": [
               {
                 "cluster_id": "lod_0_iso_a",
@@ -2326,7 +2326,7 @@
           },
           "response": {
             "dataset_id": "contract-profiles",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "matches": [],
             "query": "",
             "total_count": 0
@@ -2340,7 +2340,7 @@
           },
           "response": {
             "dataset_id": "contract-profiles",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "matches": [],
             "query": "%",
             "total_count": 0
@@ -2354,7 +2354,7 @@
           },
           "response": {
             "dataset_id": "contract-profiles",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "matches": [],
             "query": "union_",
             "total_count": 0
@@ -2381,7 +2381,7 @@
             "dataset_id": "contract-profiles",
             "edges": [],
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "metadata_schema": [
               {
                 "key": "country",
@@ -2461,7 +2461,7 @@
             "dataset_id": "contract-profiles",
             "edges": [],
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "metadata_schema": [
               {
                 "key": "country",
@@ -2532,7 +2532,7 @@
             "dataset_id": "contract-profiles",
             "edges": [],
             "layout_status": "pending",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "metadata_schema": [
               {
                 "key": "country",
@@ -2563,7 +2563,7 @@
               "min_y": 0.0
             },
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "metadata_schema": [
               {
                 "key": "country",
@@ -2637,7 +2637,7 @@
               "min_y": 0.0
             },
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "lod_level": 0,
             "metadata_schema": [
               {
@@ -2712,7 +2712,7 @@
               "min_y": 0.0
             },
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "lod_level": 1,
             "metadata_schema": [
               {
@@ -2787,7 +2787,7 @@
               "min_y": 0.0
             },
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "lod_level": 100,
             "metadata_schema": [
               {
@@ -2866,7 +2866,7 @@
               "min_y": 0.0
             },
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "metadata_schema": [
               {
                 "key": "country",
@@ -2942,7 +2942,7 @@
               "min_y": 0.0
             },
             "layout_status": "ready",
-            "layout_version": "dd438cee77a1e9b0",
+            "layout_version": "2faa2b06e6b39430",
             "lod_level": 0,
             "metadata_schema": [
               {
@@ -3005,7 +3005,7 @@
       ],
       "replacement": {
         "dataset_id": "contract-profiles",
-        "layout_version": "e33026c09c37b4f28a958f140d008d55d8b63213b140bbe807e04f9621c75904",
+        "layout_version": "a8ff2c825cf874aecbdf5040d00f4e4e4bb83bf7abc861f07c7efad8c3f8e3be",
         "matched_node_count": 1,
         "warnings": []
       },
@@ -3028,7 +3028,7 @@
           "dataset_id": "contract-profiles",
           "edge_count": 0,
           "layout_status": "ready",
-          "layout_version": "dd438cee77a1e9b0",
+          "layout_version": "2faa2b06e6b39430",
           "lod_tier_count": 1,
           "node_count": 1,
           "technical_roots": [

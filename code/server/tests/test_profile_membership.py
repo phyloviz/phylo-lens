@@ -11,6 +11,7 @@ from phylo_lens_server.repository.layout.sqlite_layout_repository import (
     SQLiteLayoutRepository,
 )
 from phylo_lens_server.services.preparation import PreparationService
+from tests.support.phylolib import write_fixture_membership
 
 PROFILES = "ID\tL1\tL2\nA/01\t1\t2\nB.02\t1\t2\nC\t2\t3\n"
 ANCILLARY = (
@@ -20,10 +21,11 @@ ANCILLARY = (
 
 def grouped_dataset(monkeypatch, **kwargs):
     def convert(profiles, options=None):
-        assert profiles.algorithm_content().count("\t1\t2\n") == 2
+        assert profiles.algorithm_content.count("\t1\t2\n") == 2
         parsed = parse_newick("(b_02:0,c:2)a_01;")
+        membership = profiles.membership({"a_01": "a_01", "b_02": "a_01", "c": "c"})
         return RootedTypingForest(
-            collapse_profile_graph(parsed, profiles.membership()), ("a_01",)
+            collapse_profile_graph(parsed, membership), ("a_01",), membership
         )
 
     monkeypatch.setattr(
@@ -90,7 +92,10 @@ def test_direct_metadata_overrides_only_its_isolate(monkeypatch):
     )
 
 
-def test_identical_profiles_and_single_isolate_need_no_java(monkeypatch):
+def test_one_distinct_profile_does_not_run_tree_inference(monkeypatch):
+    monkeypatch.setattr(
+        "phylo_lens_server.data.phylolib._run_distance_bridge", write_fixture_membership
+    )
     monkeypatch.setattr(
         "phylo_lens_server.data.phylolib._run_phylolib_cli",
         lambda *_: pytest.fail("No algorithm needed for one unique profile"),
@@ -182,7 +187,12 @@ def test_declared_numeric_metadata_keeps_individual_values(monkeypatch):
     ] == [2020, 2021]
 
 
-def test_original_identifiers_match_literally_after_reopening_store(tmp_path):
+def test_original_identifiers_match_literally_after_reopening_store(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        "phylo_lens_server.data.phylolib._run_distance_bridge", write_fixture_membership
+    )
     ids = ["00123", "A/01", "B.02", "C D", "E%F", "G_H", "Straße"]
     dataset = ingest_dataset(
         NormalizeRequest(

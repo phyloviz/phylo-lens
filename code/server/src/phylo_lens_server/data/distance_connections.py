@@ -2,9 +2,8 @@
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from decimal import Context, Decimal
-from itertools import combinations
 from math import isfinite
 
 from phylo_lens_server.domain.connections import ConnectionContext
@@ -125,55 +124,3 @@ def patristic_pairs(
                         target,
                         float(arithmetic.add(distance, other_distance)),
                     )
-
-
-def allelic_pairs(
-    profiles: Mapping[str, tuple[str, ...]], threshold: int, owners: Mapping[str, str]
-) -> Iterator[tuple[str, str, float]]:
-    """Pigeonhole block candidates, verified by exact categorical Hamming.
-
-    Pairs within n mismatches share a block in an n+1 partition. Keep only one
-    source's candidate set at a time. Worst-case work remains quadratic for
-    adversarial/high thresholds, but no quadratic matrix is retained.
-    """
-    ids = sorted(profiles)
-    if not ids:
-        return
-    loci = len(profiles[ids[0]])
-    if threshold >= loci:
-        # Every within-component pair qualifies; an index cannot filter any.
-        for source, target in combinations(ids, 2):
-            if owners[source] == owners[target]:
-                differences = sum(
-                    left != right
-                    for left, right in zip(
-                        profiles[source], profiles[target], strict=True
-                    )
-                )
-                yield source, target, float(differences)
-        return
-    blocks = threshold + 1
-    boundaries = [(i * loci // blocks, (i + 1) * loci // blocks) for i in range(blocks)]
-    buckets: dict[tuple[str, int, tuple[str, ...]], list[str]] = defaultdict(list)
-    for node in ids:
-        for block, (start, end) in enumerate(boundaries):
-            buckets[(owners[node], block, profiles[node][start:end])].append(node)
-    for source in ids:
-        candidates = sorted(
-            {
-                target
-                for block, (start, end) in enumerate(boundaries)
-                for target in buckets[
-                    (owners[source], block, profiles[source][start:end])
-                ]
-                if target > source
-            }
-        )
-        for target in candidates:
-            differences = 0
-            for left, right in zip(profiles[source], profiles[target], strict=True):
-                differences += left != right
-                if differences > threshold:
-                    break
-            if differences <= threshold:
-                yield source, target, float(differences)

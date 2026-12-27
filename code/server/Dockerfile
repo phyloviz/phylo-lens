@@ -1,4 +1,5 @@
-FROM phyloviz/phylolib:1.0.1@sha256:099c4b4db34344e05492bd6eacba9dbc45f0d86087cee6c76c06ba43e3226c2f AS graphviz-build
+FROM phyloviz/phylolib:1.0.1@sha256:099c4b4db34344e05492bd6eacba9dbc45f0d86087cee6c76c06ba43e3226c2f AS phylolib-runtime
+FROM phylolib-runtime AS graphviz-build
 
 ARG GRAPHVIZ_VERSION=12.2.1
 ARG GRAPHVIZ_SHA256=242bc18942eebda6db4039f108f387ec97856fc91ba47f21e89341c34b554df8
@@ -41,7 +42,13 @@ RUN apk add --no-cache \
     && make install-strip \
     && rm -rf /tmp/gts.tar.gz /tmp/gts-source /tmp/graphviz.tar.gz /tmp/graphviz-source
 
-FROM phyloviz/phylolib:1.0.1@sha256:099c4b4db34344e05492bd6eacba9dbc45f0d86087cee6c76c06ba43e3226c2f
+FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS phylolib-bridge-build
+COPY --from=phylolib-runtime /app/phylolib.jar /tmp/phylolib.jar
+COPY src/phylo_lens_server/data/java/PhyloLensDistances.java /tmp/
+RUN mkdir -p /opt/phylolib-bridge \
+    && javac --release 21 -cp /tmp/phylolib.jar -d /opt/phylolib-bridge /tmp/PhyloLensDistances.java
+
+FROM phylolib-runtime
 
 ARG VERSION=0.4.0
 ARG GRAPHVIZ_VERSION=12.2.1
@@ -61,7 +68,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PHYLO_LENS_HOST=0.0.0.0 \
     PHYLO_LENS_PORT=8000 \
     PHYLO_LENS_PHYLOLIB_JAR=/app/phylolib.jar \
-    PHYLO_LENS_PHYLOLIB_JAVA=/opt/java/openjdk/bin/java
+    PHYLO_LENS_PHYLOLIB_JAVA=/opt/java/openjdk/bin/java \
+    PHYLO_LENS_PHYLOLIB_BRIDGE=/opt/phylolib-bridge
 
 WORKDIR /app
 
@@ -71,6 +79,7 @@ RUN apk add --no-cache glib libltdl python3 py3-pip \
 
 COPY --from=graphviz-build /opt/gts /opt/gts
 COPY --from=graphviz-build /opt/graphviz /opt/graphviz
+COPY --from=phylolib-bridge-build /opt/phylolib-bridge /opt/phylolib-bridge
 COPY scripts/graphviz-capability-smoke.sh /usr/local/bin/graphviz-capability-smoke
 
 RUN chmod +x /usr/local/bin/graphviz-capability-smoke \

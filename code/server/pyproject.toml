@@ -38,6 +38,9 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+phylo_lens_server = ["data/java/*.java", "data/phylolib.jar.sha256"]
+
 [tool.setuptools.data-files]
 "sql/postgres" = ["sql/postgres/create-schema.sql"]
 "sql/sqlite" = ["sql/sqlite/create-schema.sql"]

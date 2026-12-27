@@ -285,6 +285,10 @@ def test_postgres_preparation_reads_and_transactional_replacement(stores, monkey
         AncillaryTable("id,country\nA,PT\nB,ES\n", "id"),
     )
     updated = apply_ancillary_data(replacement, store)
+    connection_context = store.read_connection_context(
+        dataset.dataset_id, updated.layout_version
+    )
+    assert connection_context.source == dataset.source
     assert (
         apply_ancillary_data(replacement, store).layout_version
         == updated.layout_version

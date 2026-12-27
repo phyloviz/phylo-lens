@@ -41,7 +41,7 @@ for details and the browser API.
 | **n Locus Variant (nLV)** (typing profiles) / **Cluster Nodes** (Newick) | **Explore → Distance operations**, after loading. For typing data, optionally request initial nLV links in **Data**. | Adds links between nodes at or below the threshold within each tree; keeps the original tree edges. |
 
 Both use an inclusive maximum: a cutoff of 3 keeps tree edges of distance 3;
-an nLV level of 3 connects profiles differing at up to 3 retained loci. Neither
+an nLV level of 3 connects profiles differing at up to 3 loci. Neither
 setting controls zoom or automatic level-of-detail grouping.
 
 ## Choose initial nLV connections
@@ -52,7 +52,7 @@ level defaults to **1**. The app prepares the usual Full MST, applies any tree
 cut-off, and then requests additional links within each remaining tree.
 
 This is the same overlay available in Explore. A level of **2** adds missing
-links between profiles differing at up to two retained loci. Longer backbone
+links between profiles differing at up to two loci. Longer backbone
 edges stay in place unless removed by the separate tree cut-off. A level of
 **0** does not remove the MST edges. Changing the overlay never joins separate
 cut-off components or changes their CC labels.
@@ -91,7 +91,7 @@ the field and load the same input again. A cutoff of **0** keeps zero-distance
 edges; it does not mean “off”.
 
 The distance is the value supplied on each tree edge. For a typing-derived MST,
-it is the number of differing retained loci. For Newick, its meaning and units
+it is the number of differing loci. For Newick, its meaning and units
 come from the program that produced the tree. An edge length is not automatically
 an allelic distance, a time or an evolutionary distance.
 Thresholds use these numeric values, not the length of a line on screen.
@@ -121,10 +121,12 @@ replace them with triangles.
 **Advanced options** contains the connection limit and the detailed distance
 explanation. The threshold and apply/remove actions remain visible:
 
-- **Typing profiles:** the number of differing retained loci, often called an
+- **Typing profiles:** the number of differing loci, often called an
   n-locus variant or nLV threshold. Use a whole number. Missing loci follow the
-  same policy as tree preparation: a locus containing allele `0` in any profile
-  is excluded from every comparison. Equivalent profiles share one node.
+  same PhyloLib policy as tree preparation: `0` is an ordinary allele; blank,
+  `-` and `N` are missing. A locus counts as a difference if either value is
+  missing, including when both are missing. Equivalent complete profiles share
+  one node.
 - **Newick:** the sum of branch lengths along the path between two named nodes,
   also called patristic distance. For example, branches of 0.1 and 0.2 along a
   path give distance 0.3. Decimal thresholds are supported. This measures the

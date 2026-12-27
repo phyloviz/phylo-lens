@@ -84,45 +84,24 @@ def test_standard_goeburst_preserves_bounded_forest_and_isolates(
 ):
     calls = []
 
+    def distance_stub(mode, profiles, output, matrix_path):
+        assert mode == "bounded"
+        assert len(profiles.rows) == 5
+        output.write_text("a\ta\na2\ta\nb\tb\nc\tc\nd\td\n")
+        Path(matrix_path).write_text("4\na\nb\t1\nc\t4\t3\nd\t4\t4\t4\n")
+
     def cli_spy(args, **kwargs):
         calls.append(args)
-        if args[0] == "distance":
-            profile_path = Path(
-                next(
-                    arg.removeprefix("--dataset=ml:")
-                    for arg in args
-                    if arg.startswith("--dataset=")
-                )
-            )
-            assert profile_path.read_text() == (
-                "ST\tL1\tL2\tL3\tL4\n"
-                "a\t1\t1\t1\t1\nb\t1\t1\t1\t2\n"
-                "c\t2\t2\t2\t2\nd\t3\t3\t3\t3\n"
-            )
-            output = Path(
-                next(
-                    arg.removeprefix("--out=symmetric:")
-                    for arg in args
-                    if arg.startswith("--out=")
-                )
-            )
-            output.write_text("4\na\nb\t1\nc\t4\t3\nd\t4\t4\t4\n")
-        else:
-            output = Path(
-                next(
-                    arg.removeprefix("--out=newick:")
-                    for arg in args
-                    if arg.startswith("--out=")
-                )
-            )
-            output.write_text(newick)
+        output = next(arg for arg in args if arg.startswith("--out=newick:"))
+        Path(output.removeprefix("--out=newick:")).write_text(newick)
 
+    monkeypatch.setattr(phylolib, "_run_distance_bridge", distance_stub)
     monkeypatch.setattr(phylolib, "_run_phylolib_cli", cli_spy)
     result = ingest_dataset(request(nlv).to_domain())
     dataset = result.dataset
     assert result.warnings == ()
-    assert calls[1][0:2] == ["algorithm", "goeburst"]
-    assert f"--lvs={min(nlv, 4)}" in calls[1]
+    assert calls[0][0:2] == ["algorithm", "goeburst"]
+    assert f"--lvs={min(nlv, 4)}" in calls[0]
     assert {node.id for node in dataset.nodes} == {"a", "b", "c", "d"}
     assert len(dataset.edges) == edge_count
     assert all(0 < edge.distance <= nlv for edge in dataset.edges)

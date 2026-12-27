@@ -1,3 +1,4 @@
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -510,12 +511,15 @@ TYPING_MATRIX = "3\na\nb\t1\nc\t2\t2\n"
 
 
 def _write_phylolib_output(command, *, newick=TYPING_NEWICK, matrix=TYPING_MATRIX):
-    output = next(arg for arg in command if arg.startswith("--out="))
-    if "distance" in command:
-        Path(output.removeprefix("--out=symmetric:")).write_text(
-            matrix, encoding="utf-8"
+    if phylolib.BRIDGE_CLASS in command:
+        _, _source, membership, matrix_path = command[4:]
+        ids = [row.split("\t")[0] for row in matrix.splitlines()[1:]]
+        Path(membership).write_text(
+            "".join(f"{id}\t{id}\n" for id in ids), encoding="utf-8"
         )
+        Path(matrix_path).write_text(matrix, encoding="utf-8")
     else:
+        output = next(arg for arg in command if arg.startswith("--out=newick:"))
         Path(output.removeprefix("--out=newick:")).write_text(newick, encoding="utf-8")
 
 
@@ -528,10 +532,11 @@ def test_typing_data_maps_phylolib_graph_into_pipeline(monkeypatch) -> None:
     calls: list[str] = []
 
     def fake_convert(profiles, options=None):
-        calls.append(profiles.algorithm_content())
+        calls.append(profiles.algorithm_content)
         parsed = parse_newick(TYPING_NEWICK)
+        membership = profiles.membership({"a": "a", "b": "b", "c": "c"})
         return RootedTypingForest(
-            collapse_profile_graph(parsed, profiles.membership()), ("a",)
+            collapse_profile_graph(parsed, membership), ("a",), membership
         )
 
     monkeypatch.setattr(
@@ -582,13 +587,23 @@ def test_typing_data_runtime_missing_raises_parse_error(monkeypatch) -> None:
     assert "PhyloLib" in str(excinfo.value)
 
 
+@pytest.fixture
+def configured_phylolib_jar(monkeypatch, tmp_path):
+    jar_path = tmp_path / "phylolib.jar"
+    jar_path.write_bytes(b"fixture jar")
+    checksum = tmp_path / "phylolib.jar.sha256"
+    checksum.write_text(sha256(jar_path.read_bytes()).hexdigest(), encoding="ascii")
+    monkeypatch.setattr(phylolib, "PINNED_JAR_CHECKSUM", checksum)
+    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAR, str(jar_path))
+    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_BRIDGE, str(tmp_path))
+    return jar_path
+
+
 def test_typing_profiles_to_rooted_forest_prefers_local_phylolib_jar(
-    monkeypatch, tmp_path
+    monkeypatch, configured_phylolib_jar
 ) -> None:
     """Production runs the configured PhyloLib JAR directly."""
-    jar_path = tmp_path / "phylolib.jar"
-    jar_path.write_text("fake jar", encoding="utf-8")
-    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAR, str(jar_path))
+    jar_path = configured_phylolib_jar
     monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAVA, "/opt/java/openjdk/bin/java")
 
     commands: list[list[str]] = []
@@ -615,11 +630,11 @@ def test_typing_profiles_to_rooted_forest_prefers_local_phylolib_jar(
     assert sorted(tree.forest.nodes) == ["a", "b", "c"]
     assert commands
     expected_prefix = ["/opt/java/openjdk/bin/java", "-jar", str(jar_path)]
-    assert all(command[:3] == expected_prefix for command in commands)
     assert len(commands) == 2
-    assert commands[0][3:5] == ["distance", phylolib.DEFAULT_DISTANCE_METHOD]
-    assert commands[0][5].startswith("--dataset=ml:")
-    assert commands[0][6].startswith("--out=symmetric:")
+    assert commands[0][0:2] == [expected_prefix[0], "-cp"]
+    assert str(jar_path.resolve()) in commands[0][2]
+    assert commands[0][3:5] == [phylolib.BRIDGE_CLASS, "full"]
+    assert commands[1][:3] == [*expected_prefix[:2], str(jar_path.resolve())]
     assert commands[1][3:5] == ["algorithm", phylolib.GOEBURST_FULL_MST_ALGORITHM]
     assert commands[1][5].startswith("--matrix=symmetric:")
     assert commands[1][6].startswith("--out=newick:")
@@ -627,12 +642,9 @@ def test_typing_profiles_to_rooted_forest_prefers_local_phylolib_jar(
 
 
 def test_typing_profiles_to_rooted_forest_reads_jar_output(
-    monkeypatch, tmp_path
+    monkeypatch, configured_phylolib_jar
 ) -> None:
     """The two-stage PhyloLib path returns the Newick the JAR wrote."""
-    jar_path = tmp_path / "phylolib.jar"
-    jar_path.write_text("fake jar", encoding="utf-8")
-    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAR, str(jar_path))
     temp_dirs: list[Path] = []
 
     def fake_run(command, **kwargs):
@@ -664,12 +676,9 @@ def test_typing_profiles_to_rooted_forest_reads_jar_output(
 
 
 def test_typing_profiles_to_rooted_forest_stage_failure_raises(
-    monkeypatch, tmp_path
+    monkeypatch, configured_phylolib_jar
 ) -> None:
     """A non-zero PhyloLib process exit surfaces a typed TypingNormalizeError."""
-    jar_path = tmp_path / "phylolib.jar"
-    jar_path.write_text("fake jar", encoding="utf-8")
-    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAR, str(jar_path))
 
     def fake_run(command, **kwargs):
         raise phylolib.subprocess.CalledProcessError(
@@ -689,11 +698,8 @@ def test_typing_profiles_to_rooted_forest_stage_failure_raises(
 
 
 def test_typing_profiles_to_rooted_forest_stage_timeout_raises_typed_error(
-    monkeypatch, tmp_path
+    monkeypatch, configured_phylolib_jar
 ) -> None:
-    jar_path = tmp_path / "phylolib.jar"
-    jar_path.write_text("fake jar", encoding="utf-8")
-    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAR, str(jar_path))
     monkeypatch.setenv("PHYLO_LENS_PHYLOLIB_TIMEOUT_SECONDS", "7.5")
     timeouts: list[float] = []
 
@@ -714,12 +720,9 @@ def test_typing_profiles_to_rooted_forest_stage_timeout_raises_typed_error(
     assert timeouts == [7.5]
 
 
-def test_typing_full_mst_rejects_forest(monkeypatch, tmp_path) -> None:
+def test_typing_full_mst_rejects_forest(monkeypatch, configured_phylolib_jar) -> None:
     from phylo_lens_server.data.typing_profiles import prepare_typing_profiles
 
-    jar_path = tmp_path / "phylolib.jar"
-    jar_path.write_text("fake jar", encoding="utf-8")
-    monkeypatch.setenv(phylolib.ENV_PHYLOLIB_JAR, str(jar_path))
     monkeypatch.setattr(
         phylolib.subprocess,
         "run",
@@ -731,3 +734,24 @@ def test_typing_full_mst_rejects_forest(monkeypatch, tmp_path) -> None:
         phylolib.typing_profiles_to_rooted_forest(
             prepare_typing_profiles("ST\tL1\nA\t1\nB\t2\n")
         )
+
+
+def test_typing_rejects_a_replaced_jar_before_running_it(
+    monkeypatch, configured_phylolib_jar
+) -> None:
+    request = NormalizeRequest(format=FORMAT_TYPING_DATA, content=TYPING_PROFILES)
+    monkeypatch.setattr(
+        phylolib.subprocess, "run", lambda command, **_: _write_phylolib_output(command)
+    )
+    assert ingest_dataset(request.to_domain()).dataset.technical_roots == ("a",)
+
+    replacement = configured_phylolib_jar.with_name("replacement.jar")
+    replacement.write_bytes(b"another jar")
+    replacement.replace(configured_phylolib_jar)
+
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("A JAR with unverified Hamming semantics was executed")
+
+    monkeypatch.setattr(phylolib.subprocess, "run", unexpected_run)
+    with pytest.raises(ParseError, match="pinned PhyloLib 1.0.1 JAR"):
+        ingest_dataset(request.to_domain())
