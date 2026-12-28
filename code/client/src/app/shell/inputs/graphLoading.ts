@@ -184,16 +184,17 @@ export default function createGraphLoading(options: GraphLoadingOptions) {
       const format = getSourceFormat();
       const typingOptions = readTypingOptions(format, options.elements);
       const initialConnections = readInitialNlvConnections(format, options.elements);
-      const content = (await inputs.readSourceContent(format)).trim();
+      const sourceContent = await inputs.readSourceContent(format);
       if (sequence !== loadSequence) return;
       const datasetName = datasetNameInput?.value.trim();
       const ancillaryRaw = ancillaryInput?.value.trim() ?? '';
-      if (!content) {
+      if (!/\S/.test(sourceContent)) {
         options.setFailureStatus(
           format === SOURCE_FORMAT_TYPING_DATA ? 'empty typing data input' : 'empty Newick input'
         );
         return;
       }
+      const content = format === SOURCE_FORMAT_TYPING_DATA ? sourceContent : sourceContent.trim();
 
       const payload = parseAncillaryPayload(ancillaryRaw);
       const ancillaryData = await inputs.readAncillaryTable();

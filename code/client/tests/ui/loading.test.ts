@@ -394,7 +394,8 @@ describe('uiShell', () => {
     const typingNlvInput = document.querySelector<HTMLInputElement>('#typing-nlv')!;
     typingAlgorithmSelect.value = algorithm;
     typingNlvInput.value = level;
-    setInputFiles(typingFileInput, [new File(['ST\tgene1\tgene2\n1\t1\t2\n'], 'profiles.tsv')]);
+    const content = 'ST\tgene1\tgene2\n1\t1\t\n';
+    setInputFiles(typingFileInput, [new File([content], 'profiles.tsv')]);
 
     const fakeWorkbench = makeFakeWorkbench({
       nodes: [{ id: '1', x: 0, y: 0 }],
@@ -423,7 +424,7 @@ describe('uiShell', () => {
     await shell.renderCurrentInput();
 
     expect(fakeWorkbench.loadGraph).toHaveBeenCalledWith(
-      { content: 'ST\tgene1\tgene2\n1\t1\t2', datasetName: undefined, format: 'typing_data' },
+      { content, datasetName: undefined, format: 'typing_data' },
       expect.objectContaining({ typingOptions: expectedOptions })
     );
     typingAlgorithmSelect.value = 'goeburst';

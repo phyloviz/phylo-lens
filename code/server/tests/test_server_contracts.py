@@ -1,7 +1,7 @@
 """Original API regression captures with fixed geometry.
 
-Only layout-version values were refreshed for the intentional pipeline v6 cache
-invalidation; existing endpoint shapes, data, ordering and geometry stay captured.
+Layout-version values include pipeline v6 cache invalidation, the delegated
+PhyloLib policy and the normalized typing profile fingerprint.
 """
 
 import json
@@ -23,6 +23,7 @@ from phylo_lens_server.repository.layout.sqlite_layout_repository import (
     SQLiteLayoutRepository,
 )
 from phylo_lens_server.services.preparation import PreparationService
+from tests.support.phylolib import write_fixture_membership
 
 CONTRACTS = json.loads(
     (Path(__file__).parent / "fixtures" / "server_contracts.json").read_text()
@@ -33,6 +34,11 @@ CONTRACTS = json.loads(
     "case", CONTRACTS, ids=lambda case: case["request"]["dataset_name"]
 )
 def test_original_http_contracts(case, tmp_path, monkeypatch):
+    if case["request"]["format"] == "typing_data":
+        monkeypatch.setattr(
+            "phylo_lens_server.data.phylolib._run_distance_bridge",
+            write_fixture_membership,
+        )
     monkeypatch.setattr(
         layout,
         "compute_global_node_positions",

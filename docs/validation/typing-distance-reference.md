@@ -5,6 +5,14 @@ edge distance 90**, not 90 versus 91. No change to PhyloLens distance computatio
 is required. This completes the numerical reference evidence for #9 and adds
 membership/topology evidence for #10.
 
+## Current preparation policy
+
+This audit records the September 2026 comparison using global zero-locus deletion.
+Current PhyloLens keeps every locus and delegates missing-data handling to
+PhyloLib. The reproduction script explicitly applies the historical projection;
+these results do not assert parity between current unfiltered preparation and
+the filtered Online run.
+
 ## Inputs and methods
 
 The researcher supplied 403 isolates with 3044 loci. Global exclusion of every
@@ -72,7 +80,7 @@ not required; it timed out during this audit.
   --phylolib-jar /path/to/phylolib.jar
 ```
 
-The command checks the JAR against `code/server/phylolib.jar.sha256`, runs both
+The command checks the JAR against the [packaged checksum](../../code/server/src/phylo_lens_server/data/phylolib.jar.sha256), runs both
 Java stages in a temporary directory, validates every comparison, and prints only
 aggregate counts and SHA-256 hashes. It makes no network requests and does not
 change the application. Any failed invariant exits unsuccessfully.

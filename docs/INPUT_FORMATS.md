@@ -99,12 +99,13 @@ profile matrix
   → canonical PhyloLens forest
 ```
 
-The current service uses:
-
-```text
-java -jar /app/phylolib.jar distance hamming
-java -jar /app/phylolib.jar algorithm goeburstfullmst
-```
+PhyloLens validates and normalizes the typing table. Its adapter passes every
+profile and locus to PhyloLib's `Hamming` API, and PhyloLib's goeBURST CLI infers
+the tree or forest from the resulting matrix. The adapter verifies the pinned
+JAR because grouping and the connection index rely on its Hamming semantics.
+The 1.0.1 CLI's `ml` reader requires multiple profiles and multiple loci and
+can interpret a numeric locus header as a profile. Constructing the library's
+`Profile` objects directly supports the PhyloLens table contract.
 
 This path is appropriate for MLST and cgMLST-style profiles represented as
 categorical allele identifiers. The resulting tree or forest is typing-derived
@@ -113,8 +114,7 @@ phylogeny without an analysis that supports that interpretation.
 
 ### Table contract
 
-The content is validated and filtered before being passed to PhyloLib as an
-`ml:` dataset. It must contain:
+The table must contain:
 
 - a header row;
 - one identifier column followed by locus columns;
@@ -130,28 +130,36 @@ ST2	1	3	4
 ST3	8	9	10
 ```
 
-The first-column identifiers become graph node labels after goeBURST/Newick
-conversion. Locus names are used by PhyloLib when interpreting the profile
-matrix; they are not automatically exposed as node metadata.
+The first-column identifiers supply the graph node labels. Locus names are
+recorded in source provenance, and PhyloLib compares the allele values by column.
 
 ### Missing loci and validation
 
-For typing-data preparation, allele `0` denotes a missing locus. A locus is
-excluded from **every profile** if any profile has `0` at that locus. Hamming
-therefore uses one shared set of complete loci for all pairs, rather than
-ignoring different loci for different pairs. This is a change from passing the
-unfiltered table directly to PhyloLib.
+Headers and profile identifiers must be non-empty and unique, and every row must
+have the header's column count. PhyloLens trims surrounding whitespace in each
+cell. Allele IDs are nonnegative decimal integers written with ASCII digits.
+Empty cells, `-` and uppercase `N` represent a missing value. The allele `0` is
+an observed value. All rows and loci are preserved. Apply any analysis-specific
+locus filtering to the source before loading it.
 
-Warnings report the count and names of excluded loci and the retained count.
-Canonical source provenance records the policy and both locus lists; provenance
-participates in the layout fingerprint. Newick branch lengths are unaffected.
+The PhyloLib adapter rejects observed allele IDs outside the engine's signed
+32-bit integer range. Integer spellings such as `01` and `1` represent the
+same allele in PhyloLib. With the pinned PhyloLib 1.0.1 Hamming implementation,
+a locus contributes one difference whenever either profile is missing a value,
+including when both are missing. The same distance is used for grouping,
+inference and additional connections.
 
-Headers and profile identifiers must be non-empty and unique, all rows must
-have the header's column count, and blank cells are rejected (use `0` for a
-missing allele). A matrix with no comparable loci is rejected before PhyloLib.
-Alleles otherwise remain categorical strings; identifiers and duplicate profile
-rows are retained at the algorithm boundary. Equivalent profiles are grouped
-as described below.
+For N rows and L loci of bounded field length, table validation takes O(NL) time
+and space. Preparing and grouping profiles uses O(NL + N log N) work under
+ordinary hash-map assumptions. The full inference matrix takes O(N²L) work and
+O(N²) disk space in the worst case.
+
+Source provenance records `typing_missing_loci_policy: phylolib_hamming_v1` and
+the complete locus list, together with the SHA-256 of the normalized TSV passed
+to the engine. The provenance participates in the layout version and also binds
+additional allelic connections to that input. Reload typing datasets prepared
+before the source fingerprint was recorded to add allelic connections. Stored
+layouts remain readable without a database migration.
 
 The synthetic [typing fixture](../examples/typing/README.md) provides a
 hand-checkable reference matrix. Compatibility with a specific PHYLOViZ Online
@@ -159,7 +167,9 @@ run still requires validation against that run's input and settings.
 
 ### Equivalent profiles and isolate identity
 
-After complete-locus filtering, identical allele vectors represent one profile.
+Profiles with the same parsed integer alleles and no missing values represent
+one profile. Rows containing missing values remain separate, even when their
+submitted tokens are identical, because their Hamming distance is positive.
 Full MST sends all input rows to PhyloLib, preserving their multiplicity during
 tree construction. Standard goeBURST runs on distinct profiles because its
 algorithm skips zero-distance links; original isolate membership is retained
@@ -170,8 +180,7 @@ normalized identifiers are rejected rather than silently merged.
 The result is contracted using known profile membership, with the smallest
 canonical member ID naming each profile. Only edges internal to that known group
 are removed, and those edges must have distance zero. Zero-length Newick input
-branches are never contracted by this rule. A single unique profile needs no
-PhyloLib invocation and yields one node with no edges.
+branches are never contracted by this rule. A single unique profile yields one node with no edges and needs no goeBURST invocation.
 
 Every typing row contributes one isolate, even without ancillary data. Each
 original ID and its metadata are retained in `isolates_by_node_id`; `profile_count`

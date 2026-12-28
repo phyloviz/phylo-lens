@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from .dataset import GraphEdge, SourceFormat
+from .dataset import DatasetSource, GraphEdge, SourceFormat
 
 DistanceMetric = Literal["allelic", "patristic"]
 
@@ -13,6 +13,7 @@ DistanceMetric = Literal["allelic", "patristic"]
 class ConnectionContext:
     node_components: Mapping[str, str]
     tree_edges: tuple[GraphEdge, ...]
+    source: DatasetSource | None = None
 
 
 @dataclass(frozen=True)
@@ -35,4 +36,9 @@ class ConnectionResult:
 
 
 class ConnectionLimitError(ValueError):
-    pass
+    @classmethod
+    def for_limit(cls, limit: int) -> "ConnectionLimitError":
+        return cls(
+            f"More than {limit:,} additional connections qualify. "
+            "No partial overlay was applied. Reduce the distance threshold or increase the connection limit."
+        )

@@ -43,7 +43,7 @@ export function distanceConnectionsControls(
         heading = 'n Locus Variant (nLV)';
         label = 'nLV level (maximum differing loci)';
         metric =
-          'Allelic distance: nLV means n-locus variant. A level of 2 connects profiles differing at no more than 2 retained loci. Uses the same missing-locus policy as tree preparation.';
+          'Allelic distance: nLV means n-locus variant. A level of 2 connects profiles differing at no more than 2 loci. Uses the same PhyloLib missing-value handling as tree preparation.';
         break;
       case 'newick':
         heading = 'Cluster Nodes';

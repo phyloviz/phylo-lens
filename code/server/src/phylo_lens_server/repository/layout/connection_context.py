@@ -2,14 +2,25 @@ from types import MappingProxyType
 
 from phylo_lens_server.database.sql import LayoutSQL
 from phylo_lens_server.domain.connections import ConnectionContext
-from phylo_lens_server.domain.dataset import GraphEdge
+from phylo_lens_server.domain.dataset import DatasetSource, GraphEdge
 
 
 def read_connection_context(
     sql: LayoutSQL, dataset_id: str, layout_version: str
 ) -> ConnectionContext:
+    snapshot = (
+        "cast(s.snapshot_json as json)"
+        if sql.backend == "postgres"
+        else "s.snapshot_json"
+    )
     ready = sql.execute(
-        "select 1 from datasets where dataset_id = ? and layout_version = ? and status in ('ready', 'degraded')",
+        f"""
+        select {snapshot} -> 'dataset' ->> 'source' as source_json
+        from datasets d
+        left join preparation_sources s using (dataset_id, layout_version)
+        where d.dataset_id = ? and d.layout_version = ?
+          and d.status in ('ready', 'degraded')
+        """,
         (dataset_id, layout_version),
     ).fetchone()
     if ready is None:
@@ -35,4 +46,10 @@ def read_connection_context(
     )
     if not owners:
         raise KeyError("This layout has no forest index; load the dataset again.")
-    return ConnectionContext(MappingProxyType(owners), edges)
+    source_json = ready["source_json"]
+    source = (
+        DatasetSource.model_validate_json(source_json)
+        if source_json is not None
+        else None
+    )
+    return ConnectionContext(MappingProxyType(owners), edges, source)

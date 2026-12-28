@@ -1,7 +1,8 @@
 """Audit local typing inputs without copying isolate data into the repository.
 
 Run with the server environment, for example:
-  .venv/bin/python scripts/audit-typing-dataset.py profiles.tsv metadata.tsv
+  PHYLO_LENS_PHYLOLIB_JAR=/path/to/phylolib.jar \
+    .venv/bin/python scripts/audit-typing-dataset.py profiles.tsv metadata.tsv
 
 JSON output contains aggregate counts and file hashes, never isolate IDs or
 metadata values. Expected groups are computed from profiles, not a rendered tree.
@@ -14,33 +15,27 @@ import csv
 import hashlib
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from io import StringIO
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code/server/src"))
 
-from phylo_lens_server.data.parsers import slugify_label
+from phylo_lens_server.data.phylolib import phylolib_profile_membership
 from phylo_lens_server.data.typing_profiles import prepare_typing_profiles
 
 
 def audit(profiles_path: Path, metadata_path: Path, join_column: str | None) -> dict:
     raw = profiles_path.read_bytes()
     prepared = prepare_typing_profiles(raw.decode("utf-8-sig"))
-    reader = csv.reader(StringIO(prepared.content), delimiter="\t")
-    header = next(reader)
-    profiles = list(reader)
-    groups: dict[tuple[str, ...], list[str]] = defaultdict(list)
-    for row in profiles:
-        groups[tuple(row[1:])].append(row[0])
-    ids = {row[0] for row in profiles}
-    canonical_ids = [slugify_label(row[0]) for row in profiles]
+    groups = phylolib_profile_membership(prepared)
+    ids = {row.identifier for row in prepared.rows}
 
     ancillary_raw = metadata_path.read_bytes()
     ancillary = csv.DictReader(
         StringIO(ancillary_raw.decode("utf-8-sig")), delimiter="\t"
     )
-    key = join_column or header[0]
+    key = join_column or prepared.header[0]
     if not ancillary.fieldnames or key not in ancillary.fieldnames:
         raise ValueError("Metadata does not contain the requested join column.")
     metadata = list(ancillary)
@@ -52,24 +47,20 @@ def audit(profiles_path: Path, metadata_path: Path, join_column: str | None) -> 
     return {
         "profiles_sha256": hashlib.sha256(raw).hexdigest(),
         "metadata_sha256": hashlib.sha256(ancillary_raw).hexdigest(),
-        "policy": "exclude_loci_with_zero",
-        "isolate_count": len(profiles),
-        "input_locus_count": len(prepared.retained_loci) + len(prepared.excluded_loci),
-        "retained_locus_count": len(prepared.retained_loci),
-        "excluded_locus_count": len(prepared.excluded_loci),
+        "policy": "phylolib_hamming_v1",
+        "isolate_count": len(prepared.rows),
+        "input_locus_count": len(prepared.loci),
         "expected_profile_node_count": len(groups),
         "expected_group_size_distribution": dict(sorted(sizes.items())),
         "expected_zero_distance_pair_count": sum(
             len(members) * (len(members) - 1) // 2 for members in groups.values()
         ),
-        "normalized_id_collisions": len(canonical_ids) - len(set(canonical_ids)),
-        "empty_normalized_ids": sum(not value for value in canonical_ids),
         "metadata_row_count": len(metadata),
         "metadata_duplicate_ids": len(metadata_ids) - len(metadata_id_set),
         "metadata_blank_ids": sum(not value for value in metadata_ids),
         "isolates_without_metadata": len(ids - metadata_id_set),
         "metadata_ids_without_profiles": len(metadata_id_set - ids),
-        "validation_scope": "input preprocessing and expected groups; not PhyloLib or renderer validation",
+        "validation_scope": "PhyloLib profile equivalence and ancillary coverage; no tree or renderer validation",
     }
 
 

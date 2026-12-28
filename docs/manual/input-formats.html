@@ -415,11 +415,13 @@ ST1	1	2	4
 ST2	1	3	4
 ST3	8	9	10</code></pre>
         <p>
-          Alleles are categorical identifiers. The distance is the number of
-          differing retained loci (Hamming distance). Allele
-          <code>0</code> means missing data. If any profile has
-          <code>0</code> at a locus, that locus is excluded from every profile.
-          Warnings list excluded loci. Blank cells are rejected.
+          Alleles are nonnegative decimal integers. PhyloLens trims surrounding
+          whitespace. <code>0</code> is an ordinary allele, and blank cells,
+          <code>-</code> and uppercase <code>N</code> mean missing data.
+          PhyloLib uses every locus to calculate Hamming distance. A locus counts
+          as a difference whenever either profile is missing its value,
+          including when both are missing. Prepare any locus filtering before
+          loading the table.
         </p>
         <h3>Choose the goeBURST method</h3>
         <div class="table-wrap">
@@ -469,9 +471,10 @@ ST3	8	9	10</code></pre>
         </figure>
         <h3>Equivalent profiles</h3>
         <p>
-          Profiles that are identical after complete-locus filtering share one
-          biological node. Every original isolate identifier and its ancillary
-          observations are retained. The isolate count is distinct from the
+          Profiles with the same numeric alleles and no missing values share one
+          biological node. Profiles containing missing values remain separate,
+          even when their submitted tokens are identical. Every original isolate
+          identifier and its ancillary observations are retained. The isolate count is distinct from the
           number of nodes represented by a detail group.
         </p>
         <p>

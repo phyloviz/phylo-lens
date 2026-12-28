@@ -10,9 +10,14 @@ from phylo_lens_server.domain.dataset import Dataset
 from phylo_lens_server.http.graph.schemas import NormalizeRequest
 from phylo_lens_server.pipeline.ingestion import ingest_dataset
 from phylo_lens_server.pipeline.layout import _place_isolated_nodes
+from tests.support.phylolib import write_fixture_membership
 
 
-def dataset():
+@pytest.fixture
+def dataset(monkeypatch):
+    monkeypatch.setattr(
+        "phylo_lens_server.data.phylolib._run_distance_bridge", write_fixture_membership
+    )
     return ingest_dataset(
         NormalizeRequest(
             format="typing_data",
@@ -22,8 +27,8 @@ def dataset():
     ).dataset
 
 
-def test_dataset_is_deeply_immutable():
-    value = dataset()
+def test_dataset_is_deeply_immutable(dataset):
+    value = dataset
     with pytest.raises(ValidationError):
         value.dataset_id = "changed"
     with pytest.raises(TypeError):
@@ -39,8 +44,8 @@ def test_dataset_is_deeply_immutable():
     assert isinstance(value.nodes, tuple) and isinstance(value.edges, tuple)
 
 
-def test_copy_and_serialization_keep_nested_values_immutable():
-    value = dataset()
+def test_copy_and_serialization_keep_nested_values_immutable(dataset):
+    value = dataset
     for copy in (
         value.model_copy(deep=True),
         Dataset.model_validate_json(value.model_dump_json()),

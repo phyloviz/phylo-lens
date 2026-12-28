@@ -12,7 +12,7 @@ loss of prior manual arrangements explicit. Blank disables the cutoff; zero is
 a real value. Unknown weights are rejected instead of becoming zero.
 
 Additional connections are a separate overlay. They use allelic Hamming distance
-on the globally retained loci for typing input, and canonical decimal branch-path
+on every supplied locus for typing input, and canonical decimal branch-path
 sums for Newick. IDs and equivalent-profile grouping match ingestion. Newick
 endpoints are explicitly named nodes, including named internal nodes. Generated
 junctions remain structural. Equal thresholds and distinct zero-distance pairs
@@ -32,12 +32,15 @@ the metric and threshold so exported views retain their interpretation.
 
 ## Data and cost
 
-The browser owns the load's input string for its session and sends it only on an
-explicit Apply. Newick distances use persisted tree weights; typing requests
-normalize the original profile input using the preparation policy. The endpoint
-verifies canonical node identities against the layout. API callers must supply
-the same typing input used to prepare that layout; node-ID equality alone does
-not authenticate allele values.
+The browser keeps the input string for the session and sends it when applying
+connections. Newick distances use persisted tree weights. For typing data, the
+server compares the SHA-256 of the normalized table with the fingerprint stored
+for that layout version before starting the distance calculation. The fingerprint
+covers the locus names and order, canonical profile IDs, row order, and all
+allele cells sent to the engine. Whitespace and aliases for missing values
+follow the same normalization as preparation. Integer spellings such as `01`
+and `1` remain distinct in the fingerprint. Reload an older typing layout
+without a fingerprint before adding allelic connections.
 
 Patristic queries build an iterative centroid decomposition with sorted radius
 buckets. A pair is emitted at its separating centroid, where the stored lengths
@@ -47,12 +50,21 @@ with logarithmic overhead. Deep chains do not consume the Python call stack.
 Decimal accumulation avoids losing a threshold such as 0.3 to the binary sum of
 0.1 and 0.2. Values start from the service's canonical edge weights.
 
-Allelic queries partition loci into n+1 blocks: a pair with at most n differences
-must share a block. Candidates are verified by exact categorical Hamming counts,
-with early exit above the threshold. Only one source's candidate set is held at
-a time. Adversarial data or high thresholds can still require O(P²L) work for
-P profiles and L retained loci; this is not a subquadratic guarantee. Neither
-algorithm stores a complete quadratic distance matrix.
+Allelic queries use the representative IDs and components from the prepared
+layout. For a threshold n smaller than the locus count, the bridge partitions
+their PhyloLib allele values into n+1 nonempty blocks. In the pinned Hamming
+implementation, unequal or missing values each contribute a difference.
+A pair at distance at most n therefore has at least one block with equal
+observed alleles at every locus. The index includes only blocks with all alleles
+observed. PhyloLib computes the exact distance for each candidate and the bridge
+applies the threshold to that result.
+
+For N input rows, P distinct profiles and L loci, parsed values take O(NL)
+space. Sorting representative IDs takes O(P log P) time, and building the
+block index takes O(PL) expected time and up to O(PL) space. The bridge holds
+one source's candidate set at a time. High thresholds or common observed
+blocks can still require O(P²L) work. The overlay stores qualifying links up
+to the requested output limit.
 
 The caller's positive connection limit defaults to 50,000. Exceeding it rejects
 the whole new result. It bounds output, not worst-case computation time. The

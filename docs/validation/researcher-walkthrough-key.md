@@ -51,10 +51,10 @@ does not mean zero**, and 379 tree nodes is not evidence of 379 isolates.
 ## Optional typing case
 
 The [typing fixture](../../examples/typing/missing-loci.tsv) contains four isolate
-IDs but three distinct retained profiles. `iso-A` and `iso-B` share one profile;
-`iso-C` and `iso-D` each form another. Thus the prepared tree has **3 profile
-nodes, 2 edges and 4 isolates**. Inspect the shared profile to find its two
-original IDs. The [expected profile groups and distances](../../examples/typing/missing-loci.expected.json)
+IDs and four distinct profiles when every locus reaches PhyloLib. The bundled
+Hamming implementation treats `0` as an ordinary allele, so `iso-A` and `iso-B`
+remain distinct. The prepared Full MST has **4 profile nodes, 3 edges and
+4 isolates**. The [expected profile groups and distances](../../examples/typing/missing-loci.expected.json)
 provide an independent, hand-checkable fixture reference.
 
 | Input | SHA-256 |

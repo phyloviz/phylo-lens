@@ -3,6 +3,8 @@
 Only aggregate counts and hashes are printed. Input files, IDs and allele values
 remain local. The Online export need not contain a stored distance matrix: its
 filtered profiles are checked and used to reconstruct all representative pairs.
+This historical audit explicitly projects global zero-locus deletion to reproduce
+the September 2026 Online settings. Current PhyloLens preparation keeps every locus.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from io import StringIO
 from itertools import combinations
 from pathlib import Path
 
@@ -24,6 +27,7 @@ sys.path.insert(0, str(ROOT / "code/server/src"))
 
 from phylo_lens_server.data.parsers import parse_newick_forest, slugify_label
 from phylo_lens_server.data.typing_profiles import (
+    PreparedTypingProfiles,
     collapse_profile_graph,
     prepare_typing_profiles,
 )
@@ -36,6 +40,25 @@ def require(condition: bool, message: str) -> None:
 
 def hamming(left, right) -> int:
     return sum(a != b for a, b in zip(left, right, strict=True))
+
+
+def prepare_reference_profiles(content: str) -> PreparedTypingProfiles:
+    """Reproduce the historical Online policy solely for this reference audit."""
+    validated = prepare_typing_profiles(content)
+    loci = validated.loci
+    retained = [
+        i
+        for i in range(len(loci))
+        if all(row.alleles[i] != "0" for row in validated.rows)
+    ]
+    require(bool(retained), "Historical reference has no complete loci.")
+    return PreparedTypingProfiles(
+        header=(validated.header[0], *(loci[i] for i in retained)),
+        rows=tuple(
+            row._replace(alleles=tuple(row.alleles[i] for i in retained))
+            for row in validated.rows
+        ),
+    )
 
 
 def read_matrix(text: str, expected_ids: set[str]) -> dict[tuple[str, str], int]:
@@ -92,12 +115,12 @@ def spanning_weights(node_ids, edges, *, minimum=False) -> list[int]:
 
 
 def audit(content: str, reference: dict, matrix_text: str, newick: str) -> dict:
-    prepared = prepare_typing_profiles(content)
-    membership = prepared.membership()
-    raw_rows = list(
-        csv.reader(content.removeprefix("\ufeff").splitlines(), delimiter="\t")
-    )
-    raw_rows = [[cell.strip() for cell in row] for row in raw_rows if row]
+    prepared = prepare_reference_profiles(content)
+    raw_rows = [
+        [cell.strip() for cell in row]
+        for row in csv.reader(StringIO(content.removeprefix("\ufeff")), delimiter="\t")
+        if row
+    ]
     header, *rows = raw_rows
     raw = {row[0]: row[1:] for row in rows}
     retained = [
@@ -106,12 +129,12 @@ def audit(content: str, reference: dict, matrix_text: str, newick: str) -> dict:
     loci = [header[i + 1] for i in retained]
     expected = {key: [row[i] for i in retained] for key, row in raw.items()}
     actual = {
-        row[0]: row[1:]
-        for row in list(csv.reader(prepared.content.splitlines(), delimiter="\t"))[1:]
+        row.identifier: [allele or "" for allele in row.alleles]
+        for row in prepared.rows
     }
     require(
         actual == expected,
-        "Preprocessing differs from independent global zero-locus deletion.",
+        "Historical reference projection differs from global zero-locus deletion.",
     )
     canonical = {slugify_label(key): value for key, value in expected.items()}
     matrix = read_matrix(matrix_text, set(canonical))
@@ -139,6 +162,13 @@ def audit(content: str, reference: dict, matrix_text: str, newick: str) -> dict:
         == set(range(len(header) - 1)) - set(retained),
         "Online excluded locus positions differ.",
     )
+    # Historical reference uses complete profiles. The distance matrix has
+    # already been independently verified, so zero-distance pairs define groups.
+    representatives = {node: node for node in canonical}
+    for (left, right), distance in matrix.items():
+        if distance == 0:
+            representatives[right] = min(representatives[right], left)
+    membership = prepared.membership(representatives)
     nodes, subsets = reference["nodes"], reference["subsetProfiles"]
     require(
         len(nodes) == len(subsets) == len(membership), "Online profile count differs."
@@ -257,7 +287,7 @@ def run_phylolib(prepared, jar: Path, java: str) -> tuple[str, str]:
         profiles, matrix, tree = (
             root / name for name in ("profiles.tsv", "matrix.txt", "tree.nwk")
         )
-        profiles.write_text(prepared.algorithm_content())
+        profiles.write_text(prepared.algorithm_content)
         for command in (
             [
                 "distance",
@@ -290,14 +320,15 @@ def main() -> None:
     args = parser.parse_args()
     sha = lambda data: hashlib.sha256(data).hexdigest()
     jar_hash = sha(args.phylolib_jar.read_bytes())
+    checksum = ROOT / "code/server/src/phylo_lens_server/data/phylolib.jar.sha256"
     require(
-        jar_hash == (ROOT / "code/server/phylolib.jar.sha256").read_text().strip(),
+        jar_hash == checksum.read_text(encoding="ascii").strip(),
         "PhyloLib JAR is not the repository-pinned build.",
     )
     raw, reference = args.profiles.read_bytes(), args.online_json.read_bytes()
     content = raw.decode("utf-8-sig")
     matrix, tree = run_phylolib(
-        prepare_typing_profiles(content), args.phylolib_jar.resolve(), args.java
+        prepare_reference_profiles(content), args.phylolib_jar.resolve(), args.java
     )
     report = audit(content, json.loads(reference), matrix, tree)
     report.update(

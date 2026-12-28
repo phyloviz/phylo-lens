@@ -98,7 +98,6 @@ jobs:
               - 'code/server/Dockerfile'
               - 'code/server/.dockerignore'
               - 'code/server/compose.yaml'
-              - 'code/server/phylolib.jar.sha256'
               - 'code/server/scripts/container-smoke.sh'
               - 'code/server/sql/**'
               - 'code/server/src/**'

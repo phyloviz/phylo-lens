@@ -1,11 +1,11 @@
-"""Validate typing matrices and select one shared set of comparable loci."""
+"""Validate typing matrices without removing loci before PhyloLib inference."""
 
 from __future__ import annotations
 
 import csv
-import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from io import StringIO
 from math import isfinite
 from pathlib import Path
@@ -19,10 +19,13 @@ from phylo_lens_server.data.parsers import (
     slugify_label,
 )
 
+_MISSING_ALLELES = {"", "-", "N"}
+
 
 class TypingRow(NamedTuple):
     identifier: str
-    alleles: tuple[str, ...]
+    node_id: str
+    alleles: tuple[str | None, ...]
 
 
 class ProfileMember(NamedTuple):
@@ -35,115 +38,48 @@ ProfileMembership = Mapping[str, tuple[ProfileMember, ...]]
 
 @dataclass(frozen=True)
 class PreparedTypingProfiles:
-    content: str
-    retained_loci: tuple[str, ...]
-    excluded_loci: tuple[str, ...]
+    header: tuple[str, ...]
+    rows: tuple[TypingRow, ...] = field(repr=False)
 
-    rows: tuple[TypingRow, ...] = field(init=False, repr=False)
-    header: tuple[str, ...] = field(init=False, repr=False)
-    _membership: ProfileMembership | None = field(
-        init=False, default=None, repr=False, compare=False
-    )
+    @property
+    def loci(self) -> tuple[str, ...]:
+        return self.header[1:]
 
-    def __post_init__(self) -> None:
-        header, *rows = csv.reader(StringIO(self.content), delimiter="\t")
-        object.__setattr__(self, "header", tuple(header))
-        object.__setattr__(
-            self, "rows", tuple(TypingRow(row[0], tuple(row[1:])) for row in rows)
-        )
-
-    def membership(self) -> ProfileMembership:
-        """Derive membership once; immutable input needs no invalidation."""
-        membership = self._membership
-        if membership is None:
-            membership = MappingProxyType(_group_profiles(self.rows))
-            object.__setattr__(self, "_membership", membership)
-        return membership
-
-    def algorithm_content(self, *, distinct: bool = False) -> str:
-        """Safe Newick labels; optionally emit one representative per profile."""
+    @cached_property
+    def algorithm_content(self) -> str:
+        """Serialize alleles with the canonical labels expected by Newick."""
         output = StringIO()
-        writer = csv.writer(output, delimiter="\t", lineterminator="\n")
-        writer.writerow(self.header)
-        representatives = (
-            {
-                isolate_id: representative
-                for representative, members in self.membership().items()
-                for _, isolate_id in members
-            }
-            if distinct
-            else None
-        )
-        emitted: set[str] = set()
+        output.write("\t".join(self.header) + "\n")
         for row in self.rows:
-            node_id = slugify_label(row.identifier)
-            if representatives is not None:
-                node_id = representatives[node_id]
-                if node_id in emitted:
-                    continue
-                emitted.add(node_id)
-            writer.writerow([node_id, *row.alleles])
+            alleles = "\t".join(allele or "" for allele in row.alleles)
+            output.write(f"{row.node_id}\t{alleles}\n")
         return output.getvalue()
 
-    @property
-    def provenance(self) -> str:
-        return json.dumps(
-            {
-                "typing_missing_loci_policy": "exclude_loci_with_zero",
-                "retained_loci": self.retained_loci,
-                "excluded_loci": self.excluded_loci,
-            },
-            sort_keys=True,
-        )
-
-    @property
-    def warnings(self) -> tuple[str, ...]:
-        if not self.excluded_loci:
-            return ()
-        return (
-            (
-                f"Excluded {len(self.excluded_loci)} loci containing allele 0 in at "
-                f"least one profile; retained {len(self.retained_loci)} loci. "
-                f"Excluded loci: {', '.join(self.excluded_loci)}."
-            ),
-        )
-
-
-def _group_profiles(
-    rows: tuple[TypingRow, ...],
-) -> dict[str, tuple[ProfileMember, ...]]:
-    groups: dict[tuple[str, ...], list[ProfileMember]] = {}
-    normalized_ids: set[str] = set()
-    for row in rows:
-        node_id = slugify_label(row.identifier)
-        if not node_id or node_id.startswith("union_"):
+    def membership(self, representatives: Mapping[str, str]) -> ProfileMembership:
+        """Attach original isolate labels to the groups returned by PhyloLib."""
+        ids = {row.node_id for row in self.rows}
+        if representatives.keys() != ids:
             raise ParseError(
-                "Typing identifiers must normalize to non-empty, non-structural node IDs."
+                "PhyloLib membership does not cover the typing identifiers."
             )
-        if node_id in normalized_ids:
-            raise ParseError(
-                "Typing identifiers collide after canonical normalization."
+        groups: dict[str, list[ProfileMember]] = {}
+        for row in self.rows:
+            representative = representatives[row.node_id]
+            if representatives.get(representative) != representative:
+                raise ParseError("PhyloLib returned an invalid profile representative.")
+            groups.setdefault(representative, []).append(
+                ProfileMember(row.identifier, row.node_id)
             )
-        normalized_ids.add(node_id)
-        groups.setdefault(row.alleles, []).append(
-            ProfileMember(row.identifier, node_id)
+        return MappingProxyType(
+            {key: tuple(sorted(members)) for key, members in groups.items()}
         )
-    return {
-        min(member.normalized_id for member in members): tuple(sorted(members))
-        for members in groups.values()
-    }
 
 
 def prepare_typing_profiles(content: str) -> PreparedTypingProfiles:
-    """Apply complete-locus deletion, never pairwise missing-value deletion.
-
-    Alleles remain categorical strings. Only the explicit token ``0`` denotes
-    a missing allele; blank cells are rejected rather than assigned semantics.
-    Membership and profile frequencies are preserved for downstream goeBURST.
-    """
+    """Parse PhyloLens TSV without removing profiles or loci."""
     try:
         rows = [
-            [cell.strip() for cell in row]
+            row
             for row in csv.reader(
                 StringIO(content.removeprefix("\ufeff")), delimiter="\t", strict=True
             )
@@ -158,46 +94,64 @@ def prepare_typing_profiles(content: str) -> PreparedTypingProfiles:
         )
 
     header, *profiles = rows
+    header = [name.strip() for name in header]
     if any(not name for name in header) or len(set(header)) != len(header):
         raise ParseError("Typing-data column names must be non-empty and unique.")
 
     seen_ids: set[str] = set()
+    normalized_ids: set[str] = set()
+    typed_rows: list[TypingRow] = []
     for row_number, row in enumerate(profiles, start=2):
         if len(row) != len(header):
             raise ParseError(
                 f"Typing-data row {row_number} has {len(row)} columns; "
                 f"expected {len(header)}."
             )
-        if any(not cell for cell in row):
+        identifier = row[0].strip()
+        if not identifier:
             raise ParseError(
-                f"Typing-data row {row_number} contains an empty cell; "
-                "use 0 for missing alleles."
+                f"Typing-data row {row_number} contains an empty identifier."
             )
-        if row[0] in seen_ids:
-            raise ParseError(f"Duplicate typing-data identifier '{row[0]}'.")
-        seen_ids.add(row[0])
+        if identifier in seen_ids:
+            raise ParseError(f"Duplicate typing-data identifier '{identifier}'.")
+        seen_ids.add(identifier)
+        node_id = slugify_label(identifier)
+        if not node_id or node_id.startswith("union_"):
+            raise ParseError(
+                "Typing identifiers must normalize to non-empty, non-structural node IDs."
+            )
+        if node_id in normalized_ids:
+            raise ParseError(
+                "Typing identifiers collide after canonical normalization."
+            )
+        normalized_ids.add(node_id)
+        if any(separator in identifier for separator in "\t\r\n"):
+            raise ParseError(
+                f"Typing-data row {row_number} contains an embedded tab or line break."
+            )
+        alleles: list[str | None] = []
+        for column, cell in enumerate(row[1:], start=1):
+            if "\t" in cell or "\r" in cell or "\n" in cell:
+                raise ParseError(
+                    f"Typing-data row {row_number} contains an embedded tab or line break."
+                )
+            value = cell.strip()
+            if value in _MISSING_ALLELES:
+                alleles.append(None)
+            elif value.isascii() and value.isdecimal():
+                alleles.append(value)
+            else:
+                raise ParseError(
+                    f"Typing-data row {row_number}, locus {header[column]!r} "
+                    "requires a nonnegative decimal allele ID or a missing value (blank, '-' or 'N')."
+                )
+        typed_rows.append(TypingRow(identifier, node_id, tuple(alleles)))
 
-    excluded = {
-        index
-        for index in range(1, len(header))
-        if any(row[index] == "0" for row in profiles)
-    }
-    retained = [index for index in range(1, len(header)) if index not in excluded]
-    if not retained:
+    if any(any(separator in cell for separator in "\t\r\n") for cell in header):
         raise ParseError(
-            "No comparable loci remain: every locus contains allele 0 "
-            "in at least one profile."
+            "Typing-data column names contain an embedded tab or line break."
         )
-
-    output = StringIO()
-    writer = csv.writer(output, delimiter="\t", lineterminator="\n")
-    for row in rows:
-        writer.writerow([row[0], *(row[index] for index in retained)])
-    return PreparedTypingProfiles(
-        content=output.getvalue(),
-        retained_loci=tuple(header[index] for index in retained),
-        excluded_loci=tuple(header[index] for index in sorted(excluded)),
-    )
+    return PreparedTypingProfiles(tuple(header), tuple(typed_rows))
 
 
 def collapse_profile_graph(
@@ -308,8 +262,8 @@ def select_goeburst_roots(
     matrix_ids: Collection[str] | None = None,
 ) -> tuple[str, ...]:
     """Stream PhyloLib's triangular Hamming matrix; rank distinct profiles by LV counts."""
-    rows = profiles.rows
-    input_order = {slugify_label(row[0]): index for index, row in enumerate(rows)}
+    locus_count = len(profiles.loci)
+    input_order = {row.node_id: index for index, row in enumerate(profiles.rows)}
     representative = {
         isolate_id: node_id
         for node_id, members in membership.items()
@@ -338,9 +292,7 @@ def select_goeburst_roots(
                 for other, cell in zip(previous, fields[1:], strict=True):
                     number = float(cell)
                     distance = int(number)
-                    if number != distance or not 0 <= distance <= len(
-                        profiles.retained_loci
-                    ):
+                    if number != distance or not 0 <= distance <= locus_count:
                         raise ValueError("invalid Hamming distance")
                     left, right = representative[node_id], representative[other]
                     if left == right:
