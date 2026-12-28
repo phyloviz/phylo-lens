@@ -55,14 +55,16 @@ layout. For a threshold n smaller than the locus count, the bridge partitions
 their PhyloLib allele values into n+1 nonempty blocks. In the pinned Hamming
 implementation, unequal or missing values each contribute a difference.
 A pair at distance at most n therefore has at least one block with equal
-observed alleles at every locus. The index can also match blocks with missing
-values. PhyloLib computes the exact distance for each candidate and the bridge
+observed alleles at every locus. The index includes only blocks with all alleles
+observed. PhyloLib computes the exact distance for each candidate and the bridge
 applies the threshold to that result.
 
 For N input rows, P distinct profiles and L loci, parsed values take O(NL)
-space and the block index takes O(PL) space. Only one source's candidate set is
-held at a time. High thresholds or common blocks can still require O(P²L)
-work. The overlay stores qualifying links up to the requested output limit.
+space. Sorting representative IDs takes O(P log P) time, and building the
+block index takes O(PL) expected time and up to O(PL) space. The bridge holds
+one source's candidate set at a time. High thresholds or common observed
+blocks can still require O(P²L) work. The overlay stores qualifying links up
+to the requested output limit.
 
 The caller's positive connection limit defaults to 50,000. Exceeding it rejects
 the whole new result. It bounds output, not worst-case computation time. The

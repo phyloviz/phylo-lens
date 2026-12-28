@@ -45,18 +45,20 @@ def hamming(left, right) -> int:
 def prepare_reference_profiles(content: str) -> PreparedTypingProfiles:
     """Reproduce the historical Online policy solely for this reference audit."""
     validated = prepare_typing_profiles(content)
+    loci = validated.loci
     retained = [
         i
-        for i in range(len(validated.loci))
+        for i in range(len(loci))
         if all(row.alleles[i] != "0" for row in validated.rows)
     ]
     require(bool(retained), "Historical reference has no complete loci.")
-    output = StringIO()
-    writer = csv.writer(output, delimiter="\t", lineterminator="\n")
-    writer.writerow([validated.header[0], *(validated.loci[i] for i in retained)])
-    for row in validated.rows:
-        writer.writerow([row.identifier, *(row.alleles[i] for i in retained)])
-    return prepare_typing_profiles(output.getvalue())
+    return PreparedTypingProfiles(
+        header=(validated.header[0], *(loci[i] for i in retained)),
+        rows=tuple(
+            row._replace(alleles=tuple(row.alleles[i] for i in retained))
+            for row in validated.rows
+        ),
+    )
 
 
 def read_matrix(text: str, expected_ids: set[str]) -> dict[tuple[str, str], int]:
@@ -114,10 +116,11 @@ def spanning_weights(node_ids, edges, *, minimum=False) -> list[int]:
 
 def audit(content: str, reference: dict, matrix_text: str, newick: str) -> dict:
     prepared = prepare_reference_profiles(content)
-    raw_rows = list(
-        csv.reader(content.removeprefix("\ufeff").splitlines(), delimiter="\t")
-    )
-    raw_rows = [[cell.strip() for cell in row] for row in raw_rows if row]
+    raw_rows = [
+        [cell.strip() for cell in row]
+        for row in csv.reader(StringIO(content.removeprefix("\ufeff")), delimiter="\t")
+        if row
+    ]
     header, *rows = raw_rows
     raw = {row[0]: row[1:] for row in rows}
     retained = [
@@ -126,8 +129,8 @@ def audit(content: str, reference: dict, matrix_text: str, newick: str) -> dict:
     loci = [header[i + 1] for i in retained]
     expected = {key: [row[i] for i in retained] for key, row in raw.items()}
     actual = {
-        row[0]: row[1:]
-        for row in list(csv.reader(prepared.content.splitlines(), delimiter="\t"))[1:]
+        row.identifier: [allele or "" for allele in row.alleles]
+        for row in prepared.rows
     }
     require(
         actual == expected,

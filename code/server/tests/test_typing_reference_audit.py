@@ -12,7 +12,7 @@ AUDIT = runpy.run_path(
 audit = AUDIT["audit"]
 read_matrix = AUDIT["read_matrix"]
 
-PROFILES = "ID\tL1\tL2\tL3\nA\t1\t1\t0\nB\t1\t1\t9\nC\t2\t1\t8\nD\t1\t2\t7\n"
+PROFILES = 'ID\tL1\tL2\tL3\nA\t1\t1\t0\n"""B"\t1\t1\t9\nC\t2\t1\t8\nD\t1\t2\t7\n'
 # Reordered matrix tests identifier alignment instead of positional coincidence.
 MATRIX = "4\nd\na\t1\nc\t2\t1\nb\t1\t0\t1\n"
 TREE = "(b:0,c:1,d:1)a;"
@@ -32,11 +32,11 @@ def reference():
         "nodes": nodes,
         "subsetProfiles": [{"profile": node["profile"][:2]} for node in nodes],
         "mergedNodes": {
-            "A": [{"key": "B", "profile": ["1", "1", "9"]}],
+            "A": [{"key": '"B', "profile": ["1", "1", "9"]}],
             "C": [],
             "D": [],
         },
-        "sameNodeHas": {"A": "A", "B": "A", "C": "C", "D": "D"},
+        "sameNodeHas": {"A": "A", '"B': "A", "C": "C", "D": "D"},
         "links": [
             {"source": "A", "target": "C", "value": 1},
             {"source": "A", "target": "D", "value": 1},

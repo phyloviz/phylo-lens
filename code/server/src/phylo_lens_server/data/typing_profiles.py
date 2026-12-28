@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from io import StringIO
@@ -42,23 +42,18 @@ class PreparedTypingProfiles:
     rows: tuple[TypingRow, ...] = field(repr=False)
 
     @property
-    def content(self) -> str:
-        return _typing_tsv(
-            self.header,
-            ((row.identifier, *row.alleles) for row in self.rows),
-        )
-
-    @property
     def loci(self) -> tuple[str, ...]:
         return self.header[1:]
 
     @cached_property
     def algorithm_content(self) -> str:
         """Serialize alleles with the canonical labels expected by Newick."""
-        return _typing_tsv(
-            self.header,
-            ((row.node_id, *row.alleles) for row in self.rows),
-        )
+        output = StringIO()
+        output.write("\t".join(self.header) + "\n")
+        for row in self.rows:
+            alleles = "\t".join(allele or "" for allele in row.alleles)
+            output.write(f"{row.node_id}\t{alleles}\n")
+        return output.getvalue()
 
     def membership(self, representatives: Mapping[str, str]) -> ProfileMembership:
         """Attach original isolate labels to the groups returned by PhyloLib."""
@@ -78,14 +73,6 @@ class PreparedTypingProfiles:
         return MappingProxyType(
             {key: tuple(sorted(members)) for key, members in groups.items()}
         )
-
-
-def _typing_tsv(header: tuple[str, ...], rows: Iterable[tuple[str | None, ...]]) -> str:
-    output = StringIO()
-    output.write("\t".join(header) + "\n")
-    for row in rows:
-        output.write("\t".join("" if value is None else value for value in row) + "\n")
-    return output.getvalue()
 
 
 def prepare_typing_profiles(content: str) -> PreparedTypingProfiles:

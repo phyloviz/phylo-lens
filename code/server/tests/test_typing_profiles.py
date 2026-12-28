@@ -2,7 +2,6 @@ import csv
 import json
 import os
 from hashlib import sha256
-from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -86,12 +85,12 @@ def test_zero_allele_fixture_preserves_all_loci_and_expected_distances() -> None
     expected = json.loads((FIXTURES / "missing-loci.expected.json").read_text())
     prepared = prepare_typing_profiles((FIXTURES / "missing-loci.tsv").read_text())
     assert list(prepared.loci) == expected["loci"]
-    rows = list(csv.reader(StringIO(prepared.content), delimiter="\t"))[1:]
-    assert [row[0] for row in rows] == expected["ids"]
+    rows = prepared.rows
+    assert [row.identifier for row in rows] == expected["ids"]
     # Independent, hand-checkable Hamming oracle, not the production algorithm.
     distances = [
         [
-            sum(a != b for a, b in zip(left[1:], right[1:], strict=True))
+            sum(a != b for a, b in zip(left.alleles, right.alleles, strict=True))
             for right in rows
         ]
         for left in rows
@@ -143,7 +142,7 @@ def test_normalizer_sends_every_locus_and_records_delegated_policy(monkeypatch) 
 def test_complete_profiles_preserve_submitted_values_and_ids() -> None:
     content = "ID\tL1\tL2\n001\t01\t2\n002\t1\t2\n"
     prepared = prepare_typing_profiles(content)
-    assert prepared.content == content
+    assert prepared.algorithm_content == content
 
 
 def test_tsv_normalizes_surrounding_whitespace_and_preserves_every_locus() -> None:
@@ -154,7 +153,8 @@ def test_tsv_normalizes_surrounding_whitespace_and_preserves_every_locus() -> No
 
 
 def test_zero_identifier_is_not_a_missing_allele() -> None:
-    assert prepare_typing_profiles("ID\tL1\n0\t1\n").content == "ID\tL1\n0\t1\n"
+    content = "ID\tL1\n0\t1\n"
+    assert prepare_typing_profiles(content).rows[0].identifier == "0"
 
 
 @pytest.mark.parametrize("missing", ["", "-", "N", "  ", " N "])

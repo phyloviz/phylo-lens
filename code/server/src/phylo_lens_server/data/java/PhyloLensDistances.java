@@ -151,9 +151,13 @@ public final class PhyloLensDistances {
             int blocks = indexed ? threshold + 1 : 0;
             if (indexed) {
                 for (String id : sorted) {
+                    String component = owners.get(id);
+                    int row = rowsById.get(id);
                     for (int ordinal = 0; ordinal < blocks; ordinal++) {
-                        Block key = block(owners.get(id), rowsById.get(id), ordinal, blocks);
-                        index.computeIfAbsent(key, ignored -> new ArrayList<>()).add(id);
+                        Block key = block(component, row, ordinal, blocks);
+                        if (!key.alleles().contains(null)) {
+                            index.computeIfAbsent(key, ignored -> new ArrayList<>()).add(id);
+                        }
                     }
                 }
             }
@@ -186,11 +190,12 @@ public final class PhyloLensDistances {
 
     private Set<String> indexedCandidates(String source, String component, int row,
                                          int blocks, Map<Block, List<String>> index) {
-        // A pair within the threshold has an entirely matching block. Blocks
-        // can admit false positives, which the PhyloLib distance eliminates.
+        // PhyloLib counts missing values as differences. A qualifying pair must
+        // share at least one block with equal observed alleles at every locus.
         Set<String> candidates = new HashSet<>();
         for (int ordinal = 0; ordinal < blocks; ordinal++) {
-            for (String target : index.get(block(component, row, ordinal, blocks))) {
+            Block key = block(component, row, ordinal, blocks);
+            for (String target : index.getOrDefault(key, List.of())) {
                 if (source.compareTo(target) < 0) {
                     candidates.add(target);
                 }
