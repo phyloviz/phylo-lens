@@ -10,14 +10,15 @@ import math
 import os
 import shutil
 import sqlite3
-import statistics
 import subprocess
 import sys
 import time
 import urllib.request
 from pathlib import Path
 
-from run_local_rq34 import ROOT, file_hash, free_port, write
+from eval.scripts.experiments.analysis import summarize_interactions as summarize
+from eval.scripts.artifacts.evidence import ROOT, file_hash, write_json as write
+from eval.scripts.experiments.runtime import free_port
 
 COMMIT = "2a315171ece6812fdee7c8f87aba825eca183451"
 DATA_SHA = "81b2a8a2646335f9217ad957f3879f3f34011866373ed514879b1304e75e2059"
@@ -72,21 +73,6 @@ def targets(connection):
     }
 
 
-def frames(values):
-    values = sorted(values)
-    if not values:
-        return {"count": 0}
-    above = sum(value > 50 for value in values)
-    return {
-        "count": len(values),
-        "median_ms": statistics.median(values),
-        "p95_ms": values[math.ceil(0.95 * len(values)) - 1],
-        "max_ms": max(values),
-        "above_50ms_count": above,
-        "above_50ms_proportion": above / len(values),
-    }
-
-
 def condition_queries():
     # Controlled camera windows, not forced effective tiers. The server performs
     # the identical normal count-based selection and 50%-padded retrieval.
@@ -111,6 +97,7 @@ def condition_queries():
         query = {
             "dataset_id": DATASET,
             "layout_version": VERSION,
+            "layout_validator": "hierarchy.py",
             "zoom": 1 / ratio,
             "lod_level": preferred,
             "lod_target_representations": 1066,
@@ -153,42 +140,6 @@ def phases(result):
     return out
 
 
-def summarize(rows):
-    result = {}
-    for key in sorted({r["condition"] for r in rows}):
-        selected = [r for r in rows if r["condition"] == key and not r["warmup"]]
-        good = [r for r in selected if r["valid"]]
-        metrics = {
-            name: statistics.median(
-                [
-                    r["timing"][name]
-                    for r in good
-                    if isinstance(r["timing"].get(name), (float, int))
-                ]
-            )
-            for name in {
-                n
-                for r in good
-                for n, v in r["timing"].items()
-                if isinstance(v, (float, int))
-            }
-        }
-        result[key] = {
-            "observations": len(selected),
-            "valid": len(good),
-            "median_timing": metrics,
-            "pooled_frames": frames([v for r in good for v in r["frame_intervals_ms"]]),
-            "response": good[0].get("response") if good else None,
-            "target": good[0].get("target") if good else None,
-            "median_heap_delta_bytes": statistics.median(
-                [r["heap_delta"] for r in good if r["heap_delta"] is not None]
-            )
-            if any(r["heap_delta"] is not None for r in good)
-            else None,
-        }
-    return result
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--product-root", type=Path, required=True)
@@ -214,7 +165,7 @@ def main():
     global COMMIT, VERSION, DATASET
     current_provenance = None
     if args.current_source:
-        from evaluation_runtime import provenance
+        from eval.scripts.experiments.runtime import provenance
 
         current_provenance = provenance(product)
         COMMIT = current_provenance["product_commit"]
@@ -325,9 +276,11 @@ def main():
             shutil.copy(probe, directory / Path(probe).name)
     scripts = [
         Path(__file__),
-        ROOT / "eval/scripts/local_eval_server.py",
-        ROOT / "eval/scripts/evaluation_runtime.py",
-        ROOT / "eval/scripts/run_local_rq34.py",
+        ROOT / "eval/scripts/experiments/analysis.py",
+        ROOT / "eval/scripts/experiments/profiler.py",
+        ROOT / "eval/scripts/experiments/runtime.py",
+        ROOT / "eval/scripts/experiments/hierarchy.py",
+        ROOT / "eval/scripts/artifacts/evidence.py",
         ROOT / "eval/browser/src/page.ts",
         ROOT / "eval/browser/src/rq4-final-runner.mjs",
         ROOT / "eval/browser/src/final_runner.mjs",
@@ -346,6 +299,7 @@ def main():
         "dataset_sha256": DATA_SHA,
         "dataset_path": str(args.dataset.resolve()),
         "layout_version": VERSION,
+        "layout_validator": "hierarchy.py",
         "prepared_database": str(store.path),
         "target_rule": evidence["rule"],
         "browser": {
@@ -383,10 +337,22 @@ def main():
             )
         },
     }
-    if current_provenance:
-        from evaluation_runtime import snapshot
+    from eval.scripts.experiments.runtime import snapshot
 
-        manifest.update(snapshot(product, directory / "product-source"))
+    manifest.update(snapshot(product, directory / "product-source"))
+    bundle = product / "code/client/dist/index.js"
+    shutil.copyfile(bundle, directory / "client-bundle.js")
+    browser_dist = ROOT / "eval/browser/dist"
+    shutil.copytree(browser_dist, directory / "browser-dist")
+    manifest["evaluation_bundle_sha256"] = {
+        str(path.relative_to(ROOT)): file_hash(path)
+        for path in sorted(browser_dist.rglob("*"))
+        if path.is_file()
+    }
+    inputs = directory / "inputs"
+    inputs.mkdir()
+    shutil.copyfile(args.dataset, inputs / args.dataset.name)
+    manifest["prepared_database_sha256"] = file_hash(store.path)
     write(directory / "manifest.json", manifest)
     rows = []
 
@@ -395,7 +361,7 @@ def main():
         path.mkdir(parents=True)
         control.update(
             browser=manifest["browser"],
-            browser_dist_path=str(ROOT / "eval/browser/dist"),
+            browser_dist_path=str(directory / "browser-dist"),
             screenshot_path=str(path / "after.png"),
             runtime_state_path=str(path / "runtime.json"),
             frame_samples_path=str(path / "frames.json"),
@@ -536,9 +502,7 @@ def main():
         port = free_port()
         env = {
             **os.environ,
-            "PYTHONPATH": str(product / "code/server/src")
-            + os.pathsep
-            + str(ROOT / "eval/scripts"),
+            "PYTHONPATH": str(product / "code/server/src") + os.pathsep + str(ROOT),
             "PHYLO_LENS_PREPARED_LAYOUT_STORE_DIR": str(store.path.parent),
             "PHYLO_LENS_PREPARE_JOB_BACKEND": "local",
             "PHYLO_LENS_CORS_ORIGINS": "*",
@@ -549,7 +513,7 @@ def main():
                     sys.executable,
                     "-m",
                     "uvicorn",
-                    "local_eval_server:app",
+                    "eval.scripts.experiments.profiler:app",
                     "--host",
                     "127.0.0.1",
                     "--port",
@@ -572,6 +536,7 @@ def main():
                 prepared = {
                     "dataset_id": DATASET,
                     "layout_version": VERSION,
+                    "layout_validator": "hierarchy.py",
                     "node_count": 100000,
                     "edge_count": 99999,
                     "cluster_count": sum(
@@ -641,6 +606,7 @@ def main():
                                     "initial_query": {
                                         "dataset_id": DATASET,
                                         "layout_version": VERSION,
+                                        "layout_validator": "hierarchy.py",
                                         "lod_level": target["lod_level"],
                                         "xmin": target["x"] - 0.04,
                                         "xmax": target["x"] + 0.04,
@@ -678,7 +644,7 @@ def main():
         },
     )
     if args.current_source:
-        from evaluation_runtime import source_hashes
+        from eval.scripts.experiments.runtime import source_hashes
 
         assert source_hashes(product) == manifest["product_source_sha256"], (
             "Product changed during the campaign"

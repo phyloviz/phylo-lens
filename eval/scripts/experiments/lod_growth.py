@@ -1,12 +1,11 @@
-"""Offline rooted-hop LoD experiment; never imported by production.
+"""Compare rooted-hop LoD policies on the retained synthetic and real fixtures.
 
-Run: code/server/.venv/bin/python eval/scripts/evaluate_lod_growth.py
+Run: .venv/bin/python -m eval.scripts.experiments.lod_growth
 """
 
 from __future__ import annotations
 
 import itertools
-
 import json
 import math
 import sys
@@ -14,16 +13,17 @@ from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from eval.scripts.artifacts.evidence import require
+
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "code/server/src"))
 
-
-from phylo_lens_server.data.parsers import parse_newick  # noqa: E402 - source-tree bootstrap
+from phylo_lens_server.data.parsers import parse_newick
 from phylo_lens_server.pipeline.lod import (
     clusters_at_depth,
     representation_counts,
     rooted_depths,
-)  # noqa: E402 - source-tree bootstrap
+)
 
 
 def legacy_selected_depths(max_depth: int) -> tuple[int, ...]:
@@ -132,16 +132,22 @@ def validate_cuts(neighbors, depths, cuts):
     previous = None
     for d in sorted(set(cuts)):
         clusters = clusters_at_depth(neighbors, depths, d, d)
-        assert len(clusters) == counts[d], (d, len(clusters), counts[d])
+        require(len(clusters) == counts[d], f"Unexpected cluster count at depth {d}")
         owner = {}
         for i, cluster in enumerate(clusters):
             members = set(cluster.member_node_ids)
-            assert len(members) == len(cluster.member_node_ids)
+            require(
+                len(members) == len(cluster.member_node_ids),
+                f"Duplicate member at depth {d}",
+            )
             for node in members:
-                assert node not in owner
+                require(node not in owner, f"Duplicate partition assignment: {node}")
                 owner[node] = i
             if previous is not None:
-                assert len({previous[node] for node in members}) == 1
+                require(
+                    len({previous[node] for node in members}) == 1,
+                    f"Clusters do not refine the previous cut at depth {d}",
+                )
             if len(members) > 1:
                 visited = {next(iter(members))}
                 stack = list(visited)
@@ -150,19 +156,28 @@ def validate_cuts(neighbors, depths, cuts):
                         if neighbor in members and neighbor not in visited:
                             visited.add(neighbor)
                             stack.append(neighbor)
-                assert visited == members
+                require(visited == members, f"Disconnected cluster at depth {d}")
                 boundary = [
                     (node, neighbor)
                     for node in members
                     for neighbor, _ in neighbors[node]
                     if neighbor not in members
                 ]
-                assert len(boundary) == 1
-                assert cluster.representative_node_id == boundary[0][0]
-                assert depths[boundary[0][0]] == d + 1
+                require(
+                    len(boundary) == 1,
+                    f"Collapsed cluster needs one boundary edge at depth {d}",
+                )
+                require(
+                    cluster.representative_node_id == boundary[0][0],
+                    f"Wrong representative at depth {d}",
+                )
+                require(
+                    depths[boundary[0][0]] == d + 1,
+                    f"Wrong boundary depth at depth {d}",
+                )
             if d == len(counts) - 1:
-                assert len(members) == 1
-        assert set(owner) == set(neighbors)
+                require(len(members) == 1, "Finest partition has a collapsed cluster")
+        require(set(owner) == set(neighbors), f"Incomplete partition at depth {d}")
         previous = owner
 
 

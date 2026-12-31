@@ -7,32 +7,47 @@ from collections import Counter
 from pathlib import Path
 from statistics import quantiles
 
-from audit_preparation_evaluation import records
-from run_local_rq34 import file_hash, write
-from run_preparation_evaluation import COUNTS, summaries
+from eval.scripts.experiments.audit_preparation import records
+from eval.scripts.artifacts.evidence import require, verify_file
+from eval.scripts.experiments.analysis import summarize_preparation as summaries
+from eval.scripts.artifacts.evidence import file_hash, write_json as write
+from eval.scripts.experiments.collect_preparation import COUNTS
 
 
-def combine(sources, output):
-    output.mkdir(parents=True, exist_ok=False)
+def combine(sources, output, audit_paths=None):
+    audit_paths = audit_paths or [
+        directory / "audit-results"
+        if (directory / "audit-results/audit.json").is_file()
+        else directory
+        for directory in sources
+    ]
+    require(len(audit_paths) == len(sources), "Supply one audit directory per campaign")
     manifests, rows, details = [], [], []
     source_evidence = []
-    for directory in sources:
+    for directory, audit_path in zip(sources, audit_paths, strict=True):
         manifest = json.loads((directory / "manifest.json").read_text())
-        audit = json.loads((directory / "audit.json").read_text())
-        assert audit["passed"]
+        audit = json.loads((audit_path / "audit.json").read_text())
+        require(audit["passed"], f"Campaign audit did not pass: {audit_path}")
+        manifest_hash = file_hash(directory / "manifest.json")
+        require(
+            audit.get("manifest_sha256", manifest_hash) == manifest_hash,
+            f"Audit belongs to another campaign: {audit_path}",
+        )
+        for name, checksum in audit.get("reports_sha256", {}).items():
+            verify_file(audit_path / name, checksum)
         manifests.append(manifest)
         for row in records(directory / "observations.jsonl"):
             row["raw_run"] = str(directory)
             rows.append(row)
-        for row in json.loads((directory / "audited-observations.json").read_text()):
+        for row in json.loads((audit_path / "audited-observations.json").read_text()):
             row["raw_run"] = str(directory)
             details.append(row)
         source_evidence.append(
             {
                 "directory": str(directory),
                 "state": manifest["state"],
-                "manifest_sha256": file_hash(directory / "manifest.json"),
-                "audit_sha256": file_hash(directory / "audit.json"),
+                "manifest_sha256": manifest_hash,
+                "audit_sha256": file_hash(audit_path / "audit.json"),
                 "observations_sha256": file_hash(directory / "observations.jsonl"),
             }
         )
@@ -47,20 +62,28 @@ def combine(sources, output):
             "measured_repetitions",
             "tool_dependencies",
         ):
-            assert manifest[key] == baseline[key], f"Protocol/provenance drift: {key}"
+            require(manifest[key] == baseline[key], f"Protocol/provenance drift: {key}")
     counts = Counter((r["tool"], r["nodes"], r["warmup"]) for r in rows)
-    assert set(counts) == {
+    expected = {
         (tool, nodes, warmup)
         for tool in ("phylolens", "phylotree", "taxonium")
         for nodes in COUNTS
         for warmup in (True, False)
     }
-    assert all(
-        count == (1 if warmup else 3) for (_, _, warmup), count in counts.items()
+    require(
+        set(counts) == expected,
+        "Combined comparison matrix has missing or unexpected cells",
     )
-    assert len(rows) == 120 and sum(not r["warmup"] for r in rows) == 90
+    require(
+        all(count == (1 if warmup else 3) for (_, _, warmup), count in counts.items()),
+        "Combined comparison repetition counts differ from the protocol",
+    )
+    require(
+        len(rows) == 120 and sum(not r["warmup"] for r in rows) == 90,
+        "Combined comparison has an unexpected number of observations",
+    )
     browsers = {r["browser"]["version"] for r in rows if r["status"] == "success"}
-    assert len(browsers) == 1
+    require(len(browsers) == 1, "Combined campaigns must use the same Chromium version")
     summary = summaries(rows)
     for group in summary:
         values = [
@@ -86,6 +109,7 @@ def combine(sources, output):
             "published_release",
         )
     }
+    output.mkdir(parents=True, exist_ok=False)
     write(output / "summary.json", {"provenance": provenance, "cells": summary})
     write(output / "observations.json", rows)
     write(output / "audited-observations.json", details)
@@ -145,6 +169,16 @@ def combine(sources, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", type=Path, nargs="+")
+    parser.add_argument(
+        "--audit",
+        type=Path,
+        action="append",
+        help="One audit output directory per source, in source order.",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    combine([p.resolve() for p in args.sources], args.output.resolve())
+    combine(
+        [p.resolve() for p in args.sources],
+        args.output.resolve(),
+        [p.resolve() for p in args.audit] if args.audit else None,
+    )

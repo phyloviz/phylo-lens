@@ -1,7 +1,7 @@
 """Read immutable campaign observations and derive paired timing summaries.
 
 No benchmark runs or raw-file writes. Usage:
-  python3 eval/scripts/audit_external_comparison_details.py --thesis-root ~/Developer/Thesis
+  python3 -m eval.scripts.artifacts.historical_timings --thesis-root ~/Developer/Thesis
 """
 
 import argparse
@@ -10,6 +10,9 @@ import hashlib
 import json
 from pathlib import Path
 from statistics import median
+
+
+from eval.scripts.artifacts.evidence import require
 
 
 def load(path):
@@ -30,11 +33,11 @@ def main():
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path(__file__).resolve().parents[2]
+        default=Path(__file__).resolve().parents[3]
         / "eval/results/derived/external-comparison-audit-20261002",
     )
     args = parser.parse_args()
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).resolve().parents[3]
     external = (
         args.thesis_root
         / "results/raw/final/final-external-fullmst-phylolens-0.2.0/thesis-final-fullmst-phylolens-v020-004"
@@ -54,13 +57,22 @@ def main():
         x = load(p)
         if x["phase"] != "measured" or x["dataset_id"] != "salmonella-fullmst-200000":
             continue
-        assert x["status"] == "success"
+        require(
+            x["status"] == "success",
+            f"Historical external observation failed: {p.name}",
+        )
         t = x["diagnostic_metrics"]["final_diagnostics"]["latest"]
         total = (t["t_visual"] - t["t0"]) / 1000
         prepare = (t["t_preparation_ready"] - t["t0"]) / 1000
         after = (t["t_visual"] - t["t_preparation_ready"]) / 1000
-        assert abs(total - prepare - after) < 1e-8
-        assert abs(total * 1000 - x["time_to_first_visual_output_ms"]) < 1e-5
+        require(
+            abs(total - prepare - after) < 1e-08,
+            f"External timing phases do not add up: {p.name}",
+        )
+        require(
+            abs(total * 1000 - x["time_to_first_visual_output_ms"]) < 1e-05,
+            f"External first-visual time differs from the browser record: {p.name}",
+        )
         external_rows.append(
             dict(
                 observation_id=p.stem,
@@ -69,18 +81,23 @@ def main():
                 post_ready_s=after,
             )
         )
-    assert len(external_rows) == 3
+    require(len(external_rows) == 3, "Expected three historical 200k external timings")
     rq1_rows = [json.loads(line) for line in rq1.read_text().splitlines()]
     rq1_rows = [
         x
         for x in rq1_rows
         if x["phase"] == "measured" and x["requested_nodes"] == 200000
     ]
-    assert len(rq1_rows) == 5 and all(x["status"] == "success" for x in rq1_rows)
+    require(
+        len(rq1_rows) == 5 and all((x["status"] == "success" for x in rq1_rows)),
+        "Expected five successful RQ1 measurements at 200k",
+    )
     rq1_times = [x["timing"]["preparation_wall_ms"] / 1000 for x in rq1_rows]
-    assert {x["input_sha256"] for x in rq1_rows} == {
-        "eb3dbb2c66597cb311bc65fc5871d696753f92a90e6f275d29273b17e2b54e4d"
-    }
+    require(
+        {x["input_sha256"] for x in rq1_rows}
+        == {"eb3dbb2c66597cb311bc65fc5871d696753f92a90e6f275d29273b17e2b54e4d"},
+        "Historical 200k RQ1 input differs",
+    )
     rows = [json.loads(line) for line in msagl.read_text().splitlines()]
     derived = []
     for x in rows:
@@ -100,23 +117,32 @@ def main():
             d["total_s"] - d["parse_s"] if successful else None
         )
         if successful:
-            assert d["processing_excluding_input_construction_s"] >= 0
-            assert (
+            require(
+                d["processing_excluding_input_construction_s"] >= 0,
+                "MSAGL processing time is negative after subtracting construction",
+            )
+            require(
                 abs(
                     d["total_s"]
                     - sum(
-                        d[k + "_s"]
-                        for k in ("parse", "geometry", "layout", "tiling", "other")
+                        (
+                            d[k + "_s"]
+                            for k in ("parse", "geometry", "layout", "tiling", "other")
+                        )
                     )
                 )
-                < 0.0001
+                < 0.0001,
+                "MSAGL timing phases do not add up",
             )
         derived.append(d)
     summaries = []
     for count in sorted({d["node_count"] for d in derived}):
         cell = [d for d in derived if d["node_count"] == count]
         good = [d for d in cell if d["included_in_timing_summary"]]
-        assert len(cell) == 5
+        require(
+            len(cell) == 5,
+            f"Expected five historical MSAGL observations at {count} nodes",
+        )
         summary = dict(
             node_count=count,
             measured_count=len(cell),
@@ -163,9 +189,10 @@ def main():
         msagl_summaries=summaries,
     )
     (args.output / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
-    assert hashes == {
-        str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources
-    }, "raw input changed"
+    require(
+        hashes == {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
+        "Historical source hashes changed while generating the report",
+    )
     print(
         json.dumps(dict(phylolens=result["phylolens_200k"], msagl=summaries), indent=2)
     )

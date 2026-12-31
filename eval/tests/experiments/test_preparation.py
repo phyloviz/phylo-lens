@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import run_preparation_evaluation as evaluation
+from eval.scripts.experiments import collect_preparation as evaluation
 
 
 def test_sampling_write_failure_reaches_measurement_caller(tmp_path):

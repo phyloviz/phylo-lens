@@ -1,0 +1,25 @@
+{
+  "protocol": "grapetree-external-v1",
+  "upstream_commit": "f993e82f9efa1ebdde938eff5c81756076bf1314",
+  "nodes": [
+    12500, 25000, 37500, 50000, 62500, 75000, 87500, 100000, 150000, 200000
+  ],
+  "warmups": 1,
+  "measured_repetitions": 3,
+  "visual_timeout_ms": 120000,
+  "parent_timeout_seconds": 165,
+  "stop_after_consecutive_failed_sizes": 2,
+  "viewport": { "width": 1440, "height": 900 },
+  "device_scale_factor": 1,
+  "locale": "en-US",
+  "timezone": "UTC",
+  "playwright_version": "1.55.0",
+  "chromium_version": "140.0.7339.16",
+  "endpoint": "first rAF after native loading modal and backdrop disappear; same-callback tree-only SVG snapshot must contain distributed raster geometry",
+  "raster": {
+    "width": 1024,
+    "height": 768,
+    "minimum_ink_pixels": 12,
+    "minimum_spatial_bins": 3
+  }
+}

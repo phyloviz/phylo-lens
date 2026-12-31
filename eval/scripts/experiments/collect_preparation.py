@@ -17,33 +17,15 @@ import sys
 import threading
 import time
 from pathlib import Path
-from statistics import median
 
 import psutil
-from evaluation_runtime import request, server, snapshot, source_hashes
-from run_local_rq34 import ROOT, file_hash, free_port, write
+from eval.scripts.experiments.runtime import request, server, snapshot, source_hashes
+from eval.scripts.artifacts.evidence import require
+from eval.scripts.experiments.analysis import summarize_preparation as summaries
+from eval.scripts.artifacts.evidence import ROOT, file_hash, write_json as write
+from eval.scripts.experiments.runtime import free_port
 
 COUNTS = [12500, 25000, 37500, 50000, 62500, 75000, 87500, 100000, 150000, 200000]
-
-
-def summaries(rows):
-    result = []
-    for key in sorted({(r["tool"], r["nodes"]) for r in rows}):
-        measured = [
-            r for r in rows if (r["tool"], r["nodes"]) == key and not r["warmup"]
-        ]
-        good = [r for r in measured if r["status"] == "success"]
-        result.append(
-            {
-                "tool": key[0],
-                "nodes": key[1],
-                "measured": len(measured),
-                "success": len(good),
-                "failures": len(measured) - len(good),
-                "median_ms": median(r["elapsed_ms"] for r in good) if good else None,
-            }
-        )
-    return result
 
 
 class ProcessSampler:
@@ -181,6 +163,11 @@ def wrapper(thesis, tool, destination, product):
 def run(args):
     check_storage(max(args.nodes))
     product = args.product_root.resolve()
+    bundle = product / "code/client/dist/index.js"
+    require(
+        bundle.is_file(),
+        f"Build the evaluated client library before collection: {bundle}",
+    )
     directory = ROOT / "eval/results/local" / args.run_id
     directory.mkdir(parents=True, exist_ok=False)
     state = snapshot(product, directory / "product-source")
@@ -198,13 +185,16 @@ def run(args):
     )
     harness = [
         Path(__file__),
-        ROOT / "eval/scripts/evaluation_runtime.py",
-        ROOT / "eval/scripts/local_eval_server.py",
+        ROOT / "eval/scripts/experiments/runtime.py",
+        ROOT / "eval/scripts/experiments/analysis.py",
+        ROOT / "eval/scripts/experiments/profiler.py",
+        ROOT / "eval/scripts/artifacts/evidence.py",
         ROOT / "eval/browser/src/external-comparison-runner.mjs",
         ROOT / "eval/browser/src/external-bitmap-validator.mjs",
     ]
     state["harness_sha256"] = {str(p.relative_to(ROOT)): file_hash(p) for p in harness}
-    state["client_bundle_sha256"] = file_hash(product / "code/client/dist/index.js")
+    state["client_bundle_sha256"] = file_hash(bundle)
+    shutil.copyfile(bundle, directory / "client-bundle.js")
     for path in harness:
         target = directory / "harness" / path.relative_to(ROOT)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -232,10 +222,14 @@ def run(args):
             "taxonium": "historical wrapper native draw evidence and visible rendering surface predicate",
         }
         write(directory / "manifest.json", state)
+    inputs = directory / "inputs"
+    inputs.mkdir()
     rows = []
     stopped, failures = set(), {}
     for count in args.nodes:
-        dataset = args.thesis_root / f"data/salmonella/fullmst/tree_fullmst_{count}.nwk"
+        name = f"tree_fullmst_{count}.nwk"
+        dataset = inputs / name
+        shutil.copyfile(args.thesis_root / "data/salmonella/fullmst" / name, dataset)
         content = dataset.read_text()
         canonical = ingest_dataset(
             PrepareInput(

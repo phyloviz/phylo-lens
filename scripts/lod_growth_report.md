@@ -11,8 +11,8 @@ records historical behaviour; see `docs/LOD_AND_CLUSTERING.md` and
 Reproduce the frozen comparison from repository root:
 
 ```sh
-rtk proxy .venv/bin/python scripts/evaluate_lod_growth.py
-rtk proxy .venv/bin/python -m pytest eval/tests/test_evaluate_lod_growth.py code/server/tests/preparation/test_lod.py code/server/tests/preparation/test_layout.py code/server/tests/test_lod_schema.py -q
+rtk proxy .venv/bin/python -m eval.scripts.experiments.lod_growth
+rtk proxy .venv/bin/python -m pytest eval/tests/experiments/test_lod_growth.py code/server/tests/preparation/test_lod.py code/server/tests/preparation/test_layout.py code/server/tests/test_lod_schema.py -q
 ```
 
 ## Current policy and formula

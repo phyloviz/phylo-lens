@@ -14,7 +14,9 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-ROOT = Path(__file__).resolve().parents[2]
+from eval.scripts.artifacts.evidence import require, verify_file
+
+ROOT = Path(__file__).resolve().parents[3]
 PATHS = {
     "rq1": "eval/results/local/current-rq1-final-USER",
     "evidence": "eval/results/local/current-evidence-final-20261002",
@@ -82,25 +84,47 @@ def aggregate(rows, metric, x, series, condition=lambda r: r["condition"]):
     ]
 
 
-def validate_sources(paths):
-    rq1_audit = read(paths["rq1"] / "audit.json")
+def validate_sources(paths, audits=None):
+    audits = audits or paths
+    rq1_audit = read(audits["rq1"] / "audit.json")
+    local_audit = read(audits["evidence"] / "audit.json")
+    for key, receipt in (("rq1", rq1_audit), ("evidence", local_audit)):
+        if "manifest_sha256" in receipt:
+            require(
+                receipt["manifest_sha256"] == sha256(paths[key] / "manifest.json"),
+                f"Audit belongs to another campaign: {audits[key]}",
+            )
+        for name, checksum in receipt.get("reports_sha256", {}).items():
+            verify_file(audits[key] / name, checksum)
     rq1_manifest = read(paths["rq1"] / "manifest.json")
-    assert rq1_manifest["state"] == "completed" and rq1_audit["passed"]
-    assert read(paths["evidence"] / "audit.json")["valid"]
-    assert read(paths["external"] / "audit.json")["passed"]
+    require(
+        rq1_manifest["state"] == "completed" and rq1_audit["passed"],
+        "RQ1 requires a completed campaign and a passing audit",
+    )
+    require(local_audit["valid"], "RQ2/RQ4 requires a passing audit")
+    require(
+        read(paths["external"] / "audit.json")["passed"],
+        "External measurements require a passing audit",
+    )
     external = read(paths["external"] / "summary.json")
-    evidence = read(paths["evidence"] / "summary-with-provenance.json")
+    evidence = read(audits["evidence"] / "summary-with-provenance.json")
     fingerprints = {
         rq1_manifest["product_fingerprint"],
         external["provenance"]["product_fingerprint"],
         evidence["provenance"]["product_fingerprint"],
     }
-    assert len(fingerprints) == 1, (
-        "Current campaigns have different product identities."
+    require(
+        len(fingerprints) == 1, "Current campaigns have different product identities."
     )
     rq3 = read(paths["rq3"] / "rq3.json")
-    assert all(r["invariants"] == "PASS" for r in rq3)
-    assert rq3[-1]["aggregates"] == 0
+    require(
+        all((r["invariants"] == "PASS" for r in rq3)),
+        "Retained hierarchy contains a failed level",
+    )
+    require(
+        rq3[-1]["aggregates"] == 0,
+        "Finest retained hierarchy is not a singleton partition",
+    )
     return rq1_manifest["product_fingerprint"]
 
 
@@ -164,7 +188,7 @@ class Renderer:
             caption=caption,
             files=files,
             source_sha256=self.sources,
-            width_inches=7.0,
+            width_inches=float(fig.get_size_inches()[0]),
             height_inches=float(fig.get_size_inches()[1]),
             quantiles="linear inclusive; median and P25–P75; no confidence interval",
             internal_titles=False,
@@ -240,17 +264,20 @@ class Renderer:
         self.save(fig, stem, rows + ([dict(censor)] if censor else []), caption)
 
 
-def generate(paths, output, dpi=220):
-    fingerprint = validate_sources(paths)
+def generate(paths, output, dpi=220, *, audits=None):
+    audits = audits or paths
+    fingerprint = validate_sources(paths, audits)
     source_files = [
-        paths["rq1"] / n
-        for n in ["manifest.json", "audit.json", "audited-observations.json"]
+        paths["rq1"] / "manifest.json",
+        paths["evidence"] / "manifest.json",
+        audits["rq1"] / "audit.json",
+        audits["rq1"] / "audited-observations.json",
     ]
     source_files += [
-        paths["evidence"] / n
+        audits["evidence"] / n
         for n in [
             "audit.json",
-            "observations.json",
+            "analysis-observations.json",
             "timing-dispersion.json",
             "summary-with-provenance.json",
         ]
@@ -265,8 +292,8 @@ def generate(paths, output, dpi=220):
     ]
     sources = {str(p): sha256(p) for p in source_files}
     renderer = Renderer(output, sources, dpi)
-    rq1 = measured(read(paths["rq1"] / "audited-observations.json"))
-    observations = measured(read(paths["evidence"] / "observations.json"))
+    rq1 = measured(read(audits["rq1"] / "audited-observations.json"))
+    observations = measured(read(audits["evidence"] / "analysis-observations.json"))
     replay = [r for r in observations if r["campaign"] == "rq2-replay"]
     integrated = [r for r in observations if r["campaign"] == "rq2-integrated"]
     actions = [r for r in observations if r["campaign"] == "rq4"]
@@ -630,8 +657,9 @@ def generate(paths, output, dpi=220):
                     row["processing_excluding_input_construction_s"],
                 ],
             )
-            assert abs(total - parse - processing) < 1e-8, (
-                "MSAGL processing must be a paired difference."
+            require(
+                abs(total - parse - processing) < 1e-08,
+                "MSAGL processing must be a paired difference.",
             )
             grouped[int(row["node_count"])].append(float(row[metric]))
         mrows += [
@@ -735,6 +763,8 @@ def main():
         default=Path("eval/results/derived/chapter5-figures-current"),
     )
     parser.add_argument("--dpi", type=int, default=220)
+    parser.add_argument("--rq1-audit", type=Path)
+    parser.add_argument("--rq24-audit", type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
     output = (
@@ -742,7 +772,12 @@ def main():
     )
     os.environ.setdefault("MPLCONFIGDIR", str(output / "matplotlib-cache"))
     try:
-        generate({k: root / v for k, v in PATHS.items()}, output, args.dpi)
+        paths = {key: root / value for key, value in PATHS.items()}
+        audits = {
+            "rq1": args.rq1_audit or paths["rq1"],
+            "evidence": args.rq24_audit or paths["evidence"],
+        }
+        generate(paths, output, args.dpi, audits=audits)
     except (AssertionError, KeyError, FileNotFoundError, ValueError) as error:
         parser.exit(1, f"Figure generation aborted: {error}\n")
 
