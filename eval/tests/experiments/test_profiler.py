@@ -8,14 +8,14 @@ import sys
 
 
 def test_evaluation_hooks_follow_current_owners_and_keep_measurement_labels(tmp_path):
-    root = Path(__file__).parents[2]
+    root = Path(__file__).parents[3]
     profile = tmp_path / "preparation.jsonl"
     program = """
 import time
 from fastapi.testclient import TestClient
 from phylo_lens_server.http.graph.dependencies import get_prepared_layout_store, get_prepare_job_registry
-import local_eval_server
-with TestClient(local_eval_server.app) as client:
+from eval.scripts.experiments.profiler import app
+with TestClient(app) as client:
     job=client.post('/api/graph/prepare',json={'format':'newick','dataset_name':'measurement-boundaries','content':'(a:1,b:2)root;'}).json()
     deadline=time.monotonic()+5
     while True:
@@ -37,7 +37,7 @@ get_prepared_layout_store.cache_clear()
         capture_output=True,
         env={
             **os.environ,
-            "PYTHONPATH": f"{root}/eval/scripts:{root}/code/server/src",
+            "PYTHONPATH": f"{root}:{root}/code/server/src",
             "PHYLO_LENS_EVAL_PROFILE": str(profile),
             "PHYLO_LENS_PREPARED_LAYOUT_STORE_DIR": str(tmp_path / "store"),
         },

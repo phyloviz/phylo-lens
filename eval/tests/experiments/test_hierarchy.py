@@ -6,6 +6,8 @@ from phylo_lens_server.domain.lod import LodOptions
 import sqlite3
 
 import pytest
+
+from eval.scripts.artifacts.evidence import EvidenceError
 from phylo_lens_server.domain.preparation import PrepareInput
 from phylo_lens_server.pipeline.ingestion import ingest_dataset
 from phylo_lens_server.pipeline.lod import (
@@ -15,7 +17,7 @@ from phylo_lens_server.services.preparation import PreparationService
 from phylo_lens_server.repository.layout.sqlite_layout_repository import (
     SQLiteLayoutRepository,
 )
-from run_local_rq34 import presentation_depths, validate_rq3
+from eval.scripts.experiments.hierarchy import presentation_depths, validate_rq3
 
 
 @pytest.fixture(
@@ -50,7 +52,7 @@ def test_missing_member_is_rejected(prepared):
         connection.execute(
             "delete from cluster_members where rowid=(select min(rowid) from cluster_members)"
         )
-    with pytest.raises(AssertionError):
+    with pytest.raises(EvidenceError):
         validate_rq3(*prepared)
 
 
@@ -59,7 +61,7 @@ def test_missing_quotient_edge_is_rejected(prepared):
         connection.execute(
             "delete from prepared_edges where rowid=(select min(rowid) from prepared_edges where lod_level=0)"
         )
-    with pytest.raises(AssertionError):
+    with pytest.raises(EvidenceError):
         validate_rq3(*prepared)
 
 
@@ -68,7 +70,7 @@ def test_changed_canonical_distance_is_rejected(prepared):
         connection.execute(
             "update graph_edges set distance=123 where rowid=(select min(rowid) from graph_edges)"
         )
-    with pytest.raises(AssertionError):
+    with pytest.raises(EvidenceError):
         validate_rq3(*prepared)
 
 

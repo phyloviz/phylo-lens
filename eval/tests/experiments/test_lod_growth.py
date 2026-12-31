@@ -3,7 +3,7 @@
 import itertools
 
 import pytest
-from evaluate_lod_growth import (
+from eval.scripts.experiments.lod_growth import (
     adjacency,
     representation_counts,
     select_depths_by_representation_growth,

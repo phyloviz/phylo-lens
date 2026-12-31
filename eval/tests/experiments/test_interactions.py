@@ -3,7 +3,8 @@
 import sqlite3
 
 import pytest
-from run_final_local_evidence import frames, phases, targets
+from eval.scripts.experiments.analysis import frames
+from eval.scripts.experiments.collect_interactions import phases, targets
 
 
 def cluster_records(counts):

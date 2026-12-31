@@ -1,17 +1,11 @@
 """Tiny filesystem checks; no product service or browser is launched."""
 
-import importlib.util
 import json
 import tarfile
-from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "export_results", Path(__file__).parents[1] / "scripts/export_results.py"
-)
-exporter = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(exporter)
+from eval.scripts.artifacts import export as exporter
 
 
 @pytest.fixture

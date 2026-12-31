@@ -1,11 +1,15 @@
 /* Current-source comparison; explicit protocol-v2 canvas predicate for PhyloLens. */
 import { readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 const [controlFile, resultFile] = process.argv.slice(2);
 const control = JSON.parse(await readFile(controlFile, "utf8"));
-let web, browser, context, result;
+const memory = control.memory
+  ? await import("./external-memory-window.mjs")
+  : null;
+let web, browser, browserServer, context, result;
 const errors = [],
   blocked = [],
   requests = [];
@@ -37,7 +41,9 @@ try {
       throw new Error("Vite startup: " + webLog);
     await new Promise((r) => setTimeout(r, 100));
   }
-  browser = await chromium.launch({ headless: false });
+  if (memory)
+    ({ browser, server: browserServer } = await memory.launchExternalBrowser());
+  else browser = await chromium.launch({ headless: false });
   context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
@@ -138,6 +144,17 @@ try {
   );
   if (errors.length || blocked.length)
     throw new Error(JSON.stringify({ errors, blocked }));
+  if (memory) {
+    if (
+      !gpu.hardware_accelerated ||
+      !Number.isFinite(adapter.time_to_first_visual_output_ms) ||
+      adapter.time_to_first_visual_output_ms <= 0
+    )
+      throw new Error(
+        "Memory observation requires a valid native visual and hardware acceleration",
+      );
+    await memory.observeExternalMemory(control.memory, browserServer);
+  }
   await page.screenshot({ path: control.screenshot });
   result = {
     status: "success",
@@ -162,8 +179,23 @@ try {
     requests,
   };
 } finally {
-  if (context) await context.close();
-  if (browser) await browser.close();
+  if (memory && browserServer) {
+    // At 200k, closing a large SVG page gracefully can exceed the watchdog
+    // after the settled RSS and screenshot are already captured.
+    await writeFile(resultFile, JSON.stringify(result, null, 2));
+    for (const child of [browserServer.process(), web]) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      const exited = once(child, "exit");
+      child.kill("SIGKILL");
+      await exited;
+    }
+    // Both owned subprocesses have exited. A disconnected Playwright or
+    // Vite stream must not hold the completed sampling run open.
+    process.exit(0);
+  } else {
+    if (context) await context.close();
+    if (browser) await browser.close();
+  }
   if (web && web.exitCode === null) {
     web.kill("SIGTERM");
     await new Promise((r) => web.once("exit", r));

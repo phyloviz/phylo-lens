@@ -9,7 +9,7 @@ import shutil
 import tarfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def digest(path):
@@ -59,7 +59,9 @@ def require_audited_rq1(root, plan):
         not audit_path.exists()
         or json.loads(audit_path.read_text()).get("passed") is not True
     ):
-        raise ValueError("RQ1 must pass audit_preparation_evaluation.py before export.")
+        raise ValueError(
+            "RQ1 must pass eval.scripts.experiments.audit_preparation before export."
+        )
 
 
 def export(root, plan, files, registry, output):

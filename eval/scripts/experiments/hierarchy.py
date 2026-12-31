@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import shutil
-import socket
 import sqlite3
 import statistics
 import subprocess
@@ -25,26 +24,17 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def write(path, value):
-    path.write_text(json.dumps(value, indent=2, default=str) + "\n")
+from eval.scripts.artifacts.evidence import (
+    ROOT,
+    file_hash,
+    require,
+    write_json as write,
+)
+from eval.scripts.experiments.runtime import free_port
 
 
 def command(args, cwd):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
-
-
-def file_hash(path):
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
-
-
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def presentation_depths(
@@ -57,7 +47,7 @@ def presentation_depths(
         adjacency[edge.target].append(edge.source)
     depths = {}
     for root in dataset.technical_roots:
-        assert root not in depths
+        require(root not in depths, f"Duplicate technical root: {root}")
         component = []
         queue = deque([(root, 0)])
         while queue:
@@ -72,7 +62,10 @@ def presentation_depths(
         if len(component) <= small_component_threshold:
             for node in component:
                 depths[node] = 0
-    assert set(depths) == {node.id for node in dataset.nodes}
+    require(
+        set(depths) == {node.id for node in dataset.nodes},
+        "Technical roots do not cover the dataset",
+    )
     return depths
 
 
@@ -97,9 +90,14 @@ def validate_rq3(
                 (dataset.dataset_id, version),
             )
         }
-        assert persisted_edges == {
-            (edge.id, edge.source, edge.target, edge.distance) for edge in dataset.edges
-        }
+        require(
+            persisted_edges
+            == {
+                (edge.id, edge.source, edge.target, edge.distance)
+                for edge in dataset.edges
+            },
+            "Persisted canonical edges differ from the input",
+        )
         positions = {
             r[0]: (r[1], r[2])
             for r in connection.execute(
@@ -107,7 +105,9 @@ def validate_rq3(
                 (dataset.dataset_id, version),
             )
         }
-        assert set(positions) == ids
+        require(
+            set(positions) == ids, "Persisted node positions do not cover the input"
+        )
         for level, cut in enumerate(cuts):
             clusters = list(
                 connection.execute(
@@ -125,22 +125,44 @@ def validate_rq3(
             collapsed = 0
             for cluster in clusters:
                 group = members[cluster["cluster_id"]]
-                assert len(group) == cluster["member_count"]
+                require(
+                    len(group) == cluster["member_count"],
+                    f"Invalid cluster member count at LoD {level}",
+                )
                 anchor = cluster["representative_node_id"]
-                assert anchor in group
+                require(
+                    anchor in group, f"Cluster anchor is not a member at LoD {level}"
+                )
                 if previous is not None:
-                    assert len({previous[node] for node in group}) == 1
+                    require(
+                        len({previous[node] for node in group}) == 1,
+                        f"Cluster crosses tiers at LoD {level}",
+                    )
                 if len(group) > 1:
                     collapsed += 1
-                    assert depths[anchor] == cut + 1
-                    assert all(depths[node] > cut for node in group)
+                    require(
+                        depths[anchor] == cut + 1,
+                        f"Cluster anchor is at the wrong depth for LoD {level}",
+                    )
+                    require(
+                        all((depths[node] > cut for node in group)),
+                        f"Collapsed cluster crosses the hop boundary at LoD {level}",
+                    )
                 for node in group:
-                    assert node not in owner
+                    require(
+                        node not in owner,
+                        f"Node occurs in multiple clusters at LoD {level}: {node}",
+                    )
                     owner[node] = cluster["cluster_id"]
                     representative[node] = anchor
                     if depths[node] <= cut:
-                        assert group == [node]
-            assert set(owner) == ids
+                        require(
+                            group == [node],
+                            f"Node on the visible side of the cut is collapsed at LoD {level}",
+                        )
+            require(
+                set(owner) == ids, f"Partitions do not cover the input at LoD {level}"
+            )
             internal, boundary, quotient = Counter(), Counter(), set()
             quotient_distances = set()
             for edge in dataset.edges:
@@ -175,9 +197,15 @@ def validate_rq3(
                     )
             for cluster in clusters:
                 # In an acyclic source, |S|-1 internal edges proves connectedness.
-                assert internal[cluster["cluster_id"]] == cluster["member_count"] - 1
+                require(
+                    internal[cluster["cluster_id"]] == cluster["member_count"] - 1,
+                    f"Cluster is disconnected at LoD {level}",
+                )
                 if cluster["member_count"] > 1:
-                    assert boundary[cluster["cluster_id"]] == 1
+                    require(
+                        boundary[cluster["cluster_id"]] == 1,
+                        f"Collapsed cluster has more or fewer than one boundary edge at LoD {level}",
+                    )
             # Finest-tier reads use canonical edges. Check the materialized
             # quotient independently too, including tiers whose query bypasses it.
             stored_quotient = list(
@@ -186,10 +214,15 @@ def validate_rq3(
                     (dataset.dataset_id, version, level),
                 )
             )
-            assert len(stored_quotient) == len(quotient_distances)
-            assert {
-                (tuple(sorted((row[0], row[1]))), row[2]) for row in stored_quotient
-            } == quotient_distances
+            require(
+                len(stored_quotient) == len(quotient_distances),
+                f"Wrong number of stored quotient edges at LoD {level}",
+            )
+            require(
+                {(tuple(sorted((row[0], row[1]))), row[2]) for row in stored_quotient}
+                == quotient_distances,
+                f"Stored weighted quotient differs at LoD {level}",
+            )
             view = store.read_viewport(
                 dataset_id=dataset.dataset_id,
                 layout_version=version,
@@ -199,21 +232,38 @@ def validate_rq3(
                 ymax=None,
                 lod_level=level,
             )
-            assert not view.truncated and len(view.nodes) == len(clusters)
-            assert all(
-                (node.x, node.y) == positions[node.node_id] for node in view.nodes
+            require(
+                not view.truncated and len(view.nodes) == len(clusters),
+                f"Truncated or incomplete LoD {level} viewport",
             )
-            assert {tuple(sorted((e.source, e.target))) for e in view.edges} == quotient
-            assert {
-                (tuple(sorted((e.source, e.target))), e.distance) for e in view.edges
-            } == quotient_distances
+            require(
+                all(
+                    ((node.x, node.y) == positions[node.node_id] for node in view.nodes)
+                ),
+                f"Viewport moved persisted coordinates at LoD {level}",
+            )
+            require(
+                {tuple(sorted((e.source, e.target))) for e in view.edges} == quotient,
+                f"Viewport quotient differs at LoD {level}",
+            )
+            require(
+                {(tuple(sorted((e.source, e.target))), e.distance) for e in view.edges}
+                == quotient_distances,
+                f"Viewport quotient weights differ at LoD {level}",
+            )
             expected = (
                 sum(count for depth, count in histogram.items() if depth <= cut)
                 + histogram[cut + 1]
             )
-            assert len(view.nodes) == expected
+            require(
+                len(view.nodes) == expected,
+                f"Viewport representation count differs at LoD {level}",
+            )
             if level == len(cuts) - 1:
-                assert collapsed == 0 and len(view.nodes) == len(ids)
+                require(
+                    collapsed == 0 and len(view.nodes) == len(ids),
+                    "Finest LoD is not a full singleton partition",
+                )
             rows.append(
                 {
                     "level": level,

@@ -1,16 +1,8 @@
 """Mathematical and publication guards for the current figure generator."""
 
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "chapter5_figures",
-    Path(__file__).parents[1] / "scripts/generate_chapter5_figures.py",
-)
-figures = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(figures)
+from eval.scripts.artifacts import chapter5 as figures
 
 
 def test_inclusive_quantiles_preserve_small_sample_intervals():

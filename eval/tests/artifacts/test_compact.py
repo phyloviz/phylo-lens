@@ -3,7 +3,7 @@
 import gzip
 import hashlib
 
-import compact_evaluation_artifacts as compaction
+from eval.scripts.artifacts import compact as compaction
 import pytest
 
 

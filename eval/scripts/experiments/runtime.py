@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -12,7 +13,13 @@ import urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from run_local_rq34 import ROOT, file_hash, free_port
+from eval.scripts.artifacts.evidence import ROOT, file_hash
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
 def source_hashes(product):
@@ -106,9 +113,7 @@ def server(product, directory, layout_dir=None):
     layout.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
-        "PYTHONPATH": str(product / "code/server/src")
-        + os.pathsep
-        + str(ROOT / "eval/scripts"),
+        "PYTHONPATH": str(product / "code/server/src") + os.pathsep + str(ROOT),
         "PHYLO_LENS_PREPARED_LAYOUT_STORE_DIR": str(layout),
         "PHYLO_LENS_PREPARE_JOB_BACKEND": "local",
         "PHYLO_LENS_CORS_ORIGINS": "*",
@@ -124,7 +129,7 @@ def server(product, directory, layout_dir=None):
                 sys.executable,
                 "-m",
                 "uvicorn",
-                "local_eval_server:app",
+                "eval.scripts.experiments.profiler:app",
                 "--host",
                 "127.0.0.1",
                 "--port",
